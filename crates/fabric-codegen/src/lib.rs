@@ -64,7 +64,7 @@ impl Class {
         matches!(
             (name, self.java.as_str()),
             (
-                "ChannelList" | "TooltipLines" | "BlockTransforms",
+                "ChannelList" | "TooltipLines" | "BlockTransforms" | "LootDrops",
                 "java.util.List"
             ) | (
                 "ServerCommandDispatcher" | "ClientCommandDispatcher",
@@ -97,6 +97,8 @@ struct Family {
     /// Fabric supplies a mutable context and expects modifications before return.
     #[serde(default)]
     ordered: bool,
+    /// A field in this owner is an exact alias, not another Fabric subscription.
+    alias_owner: Option<String>,
     owner: String,
     names: Vec<String>,
     module: String,
@@ -128,6 +130,12 @@ pub enum Behavior {
     FirstEventResult,
     FirstSleepingProblem,
     FirstItemStack,
+    FirstAdvancement,
+    FirstLootTable,
+    PermissionRequest,
+    PrepareOffline,
+    CombinedFluids,
+    FirstTooltip,
     FirstTriState,
     Ordered,
     ChainComponent,
@@ -144,6 +152,8 @@ impl Behavior {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Event {
     pub owner: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias_owner: Option<String>,
     pub name: String,
     pub module: String,
     pub client: bool,
@@ -152,7 +162,42 @@ pub struct Event {
     pub behavior: Behavior,
 }
 
+impl Behavior {
+    /// A dedicated object array follows the last live input. The array stays
+    /// inside this Java call, including nested or overlapping invocations.
+    fn object_result(self) -> bool {
+        matches!(
+            self,
+            Self::FirstItemStack
+                | Self::FirstTooltip
+                | Self::FirstAdvancement
+                | Self::FirstLootTable
+                | Self::ChainComponent
+        )
+    }
+
+    fn projected_provider(self) -> bool {
+        matches!(
+            self,
+            Self::PermissionRequest | Self::PrepareOffline | Self::CombinedFluids
+        )
+    }
+
+    fn first_object(self) -> bool {
+        self.object_result() && !matches!(self, Self::ChainComponent)
+    }
+}
+
 impl Event {
+    /// JVM fields which resolve to the same event, canonical owner first.
+    pub fn owners(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.owner.as_str()).chain(self.alias_owner.as_deref())
+    }
+
+    pub fn loading_callback(&self) -> bool {
+        self.module == "fabric-rendering-v1" && self.family() == "BuiltInBlockModelsCallback"
+    }
+
     pub fn family(&self) -> &str {
         self.owner.rsplit('.').next().unwrap()
     }
@@ -267,6 +312,16 @@ fn event_family(
 ) -> Result<()> {
     let mut jar = jar.inspect();
     let fields = jar.members(&family.owner, &family.names, true)?;
+    if let Some(owner) = &family.alias_owner {
+        let aliases = jar.members(owner, &family.names, true)?;
+        for alias in &aliases {
+            let target = fields
+                .iter()
+                .find(|field| field.name == alias.name)
+                .context("alias with no target")?;
+            jar.check_alias(alias, target)?;
+        }
+    }
     for name in &family.names {
         let field = fields
             .iter()
@@ -291,10 +346,7 @@ fn event_family(
         ensure!(
             args.iter().filter(|a| a.scalar()).count() <= 4
                 && args.iter().filter(|a| !a.scalar()).count()
-                    + usize::from(matches!(
-                        behavior,
-                        Behavior::FirstItemStack | Behavior::ChainComponent
-                    ))
+                    + usize::from(behavior.object_result())
                     <= 6,
             "too many arguments to {name}"
         );
@@ -305,6 +357,7 @@ fn event_family(
         );
         events.push(Event {
             owner: family.owner.clone(),
+            alias_owner: family.alias_owner.clone(),
             name: name.clone(),
             module: family.module.clone(),
             client: family.owner.contains(".client."),

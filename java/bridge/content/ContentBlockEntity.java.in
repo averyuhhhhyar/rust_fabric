@@ -23,7 +23,11 @@ import net.minecraft.world.level.block.entity.BlockEntityTicker;
 
 /** One registered block and block-entity type for each retained definition. */
 final class ContentBlockEntity extends Block implements EntityBlock {
-    record Settings(int initial, int tickSlot) {}
+    record Settings(int initial, int tickSlot
+        // @if content.fluid_tank
+        , long capacity, int sides
+        // @end
+    ) {}
 
     private final Settings settings;
     private BlockEntityType<Data> type;
@@ -43,11 +47,18 @@ final class ContentBlockEntity extends Block implements EntityBlock {
         Registry.register(BuiltInRegistries.BLOCK, key, this);
         type = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, key.identifier(),
             FabricBlockEntityTypeBuilder.create(this::newBlockEntity, this).build());
+        // @if content.fluid_tank
+        if (settings.capacity() > 0) {
+            net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED.registerForBlockEntity(
+                (data, side) -> !data.isRemoved() && (side == null || (settings.sides() & (1 << side.ordinal())) != 0)
+                    ? data.tank : null, type);
+        }
+        // @end
     }
 
     @Override
     public Data newBlockEntity(BlockPos pos, BlockState state) {
-        return new Data(type, pos, state, settings.initial());
+        return new Data(type, pos, state, settings);
     }
 
     // @if content.block_use
@@ -84,10 +95,16 @@ final class ContentBlockEntity extends Block implements EntityBlock {
     static final class Data extends BlockEntity {
         private final int initial;
         private int value;
+        // @if content.fluid_tank
+        private final ContentFluidTank tank;
+        // @end
 
-        private Data(BlockEntityType<Data> type, BlockPos pos, BlockState state, int initial) {
+        private Data(BlockEntityType<Data> type, BlockPos pos, BlockState state, Settings settings) {
             super(type, pos, state);
-            this.initial = initial;
+            this.initial = settings.initial();
+            // @if content.fluid_tank
+            this.tank = settings.capacity() > 0 ? new ContentFluidTank(this, settings.capacity()) : null;
+            // @end
             this.value = initial;
         }
 
@@ -95,12 +112,18 @@ final class ContentBlockEntity extends Block implements EntityBlock {
         protected void saveAdditional(ValueOutput output) {
             super.saveAdditional(output);
             output.putInt("RustFabricData", value);
+            // @if content.fluid_tank
+            if (tank != null) tank.writeValue(output.child("RustFabricTank"));
+            // @end
         }
 
         @Override
         protected void loadAdditional(ValueInput input) {
             super.loadAdditional(input);
             value = input.getIntOr("RustFabricData", initial);
+            // @if content.fluid_tank
+            if (tank != null) tank.readValue(input.childOrEmpty("RustFabricTank"));
+            // @end
         }
     }
 }

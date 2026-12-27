@@ -88,6 +88,7 @@ public final class FabricEventsTest implements FabricClientGameTest {
             context.waitTicks(5);
             world.getServer().runOnServer(game ->
                 PickItemTest.decorate(game, game.getPlayerList().getPlayers().getFirst()));
+            RenderChecks.before(context);
             new SectionChecks().run(context);
             context.runOnClient(client -> {
                 var chat = ClientSendMessageEvents.ALLOW_CHAT.invoker();
@@ -192,7 +193,9 @@ public final class FabricEventsTest implements FabricClientGameTest {
             });
             ClientKeyChecks.run(context);
             ItemClientChecks.run(context, world);
+            int preparations = dev.tests.RenderProbe.preparations();
             actor = MobRendererChecks.trackAndReload(context, world);
+            RenderChecks.after(context, preparations);
             context.runOnClient(ItemClientChecks::afterReload);
             MenuClientChecks.run(context, world);
             context.runOnClient(BlockAssetChecks::afterReload);

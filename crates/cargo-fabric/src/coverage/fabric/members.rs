@@ -199,7 +199,9 @@ fn inventory(tools: &Tools) -> Result<(String, Inventory)> {
         }
     }
     for event in events {
-        bind(&mut owners, &event.owner, &event.name, EVENT, event.key())?;
+        for owner in event.owners() {
+            bind(&mut owners, owner, &event.name, EVENT, event.key())?;
+        }
     }
     for entry in fabric_codegen::projected_members() {
         if entry.owner.starts_with(API) {
@@ -422,7 +424,10 @@ mod tests {
             members()
                 .filter(|m| m.bindings.iter().any(|b| b.starts_with("event.")))
                 .count(),
-            fabric_codegen::events().len()
+            fabric_codegen::events()
+                .iter()
+                .map(|event| event.owners().count())
+                .sum::<usize>()
         );
         let packet = &modules["fabric-networking-api-v1"]["net.fabricmc.fabric.api.networking.v1.PacketSender"];
         assert!(packet.members.iter().any(|m| m.name == "disconnect"

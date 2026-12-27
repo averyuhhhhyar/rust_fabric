@@ -249,6 +249,54 @@ macro_rules! if_content_mobs {
 pub const CONTENT_SPAWN_EGG: bool = cfg!(rf_content_spawn_egg);
 
 #[doc(hidden)]
+pub const CONTENT_FLUID_READ: bool = cfg!(rf_content_fluid_read);
+#[doc(hidden)]
+pub const CONTENT_FLUID_TANK: bool = cfg!(rf_content_fluid_tank);
+#[doc(hidden)]
+pub const CONTENT_FLUID_INSERT: bool = cfg!(rf_content_fluid_insert);
+#[doc(hidden)]
+pub const CONTENT_FLUID_EXTRACT: bool = cfg!(rf_content_fluid_extract);
+
+#[doc(hidden)]
+pub const CONTENT_ITEM_FLUIDS: bool = cfg!(rf_content_item_fluids);
+#[cfg(rf_content_item_fluids)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_item_fluids {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_item_fluids))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_item_fluids {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
+pub const CONTENT_PROVIDERS: bool = cfg!(rf_content_providers);
+#[doc(hidden)]
+pub const CONTENT_BLOCK_LOOKUP: bool = cfg!(rf_content_block_lookup);
+#[doc(hidden)]
+pub const CONTENT_ENTITY_LOOKUP: bool = cfg!(rf_content_entity_lookup);
+#[doc(hidden)]
+pub const CONTENT_BLOCK_PROVIDER: bool = cfg!(rf_content_block_provider);
+#[doc(hidden)]
+pub const CONTENT_ENTITY_PROVIDER: bool = cfg!(rf_content_entity_provider);
+
+#[cfg(rf_content_providers)]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_providers {
+    ($($body:tt)*) => { $($body)* };
+}
+#[cfg(not(rf_content_providers))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_content_providers {
+    ($($body:tt)*) => {};
+}
+
+#[doc(hidden)]
 pub const CONTENT_ATTACHMENTS: bool = cfg!(rf_content_attachments);
 #[doc(hidden)]
 pub const CONTENT_ATTACHMENT_READ: bool = cfg!(rf_content_attachment_read);
@@ -558,7 +606,7 @@ impl<'frame, 'local, T: Into<JObject<'local>>> View<'frame, 'local, T> {
     }
     /// Access Java on the original callback thread. A worker proxy returns
     /// an error, so use register_local for reflection on live views.
-    /// Raw access is disabled during off-owner network callbacks.
+    /// Raw access is disabled during off-owner network and resource preparation callbacks.
     /// Read other views first. While the closure holds the environment,
     /// another access to the same event frame returns `Error::TryLock`.
     pub fn with_java<R>(
@@ -580,7 +628,7 @@ impl<'frame, 'local, T: Into<JObject<'local>>> View<'frame, 'local, T> {
         match &self.inner {
             // This covers generated getters and writes, bulk snapshots,
             // screen tests, command contexts and unrestricted JNI access.
-            Backing::Live(frame, _) if NETWORK_EVENTS && frame.off_owner => {
+            Backing::Live(frame, _) if UNCONFINED_EVENTS && frame.off_owner => {
                 Err(jni::errors::Error::SecurityViolation)
             }
             Backing::Live(frame, raw) => Ok((*frame, raw)),
@@ -711,6 +759,38 @@ impl Screen<'_, '_> {
         let mut env = frame.env_mut()?;
         let class = T::lookup_class(&env, &LoaderContext::None)?;
         env.is_instance_of(raw, &**class)
+    }
+}
+
+impl<'frame, 'local> TooltipComponent<'frame, 'local> {
+    /// Return a client tooltip built by a typed Java adapter in this frame.
+    /// The JVM checks the returned object's class before delivery.
+    pub fn client_tooltip_with_java(
+        &self,
+        create: impl FnOnce(&mut java::Java<'_, 'local>, &JObject<'local>) -> Result<JObject<'local>>,
+    ) -> Result<ClientTooltipComponent<'frame, 'local>> {
+        #[cfg(any(not(rf_facade), rf_live = "type.ClientTooltipComponent"))]
+        {
+            let (frame, input) = self.local()?;
+            let mut env = frame.env_mut()?;
+            let object = create(
+                &mut java::Java {
+                    env: &mut env,
+                    bridge: &frame.bridge,
+                },
+                input.as_ref(),
+            )?;
+            if object.is_null() {
+                return Err(jni::errors::Error::NullPtr("client_tooltip_with_java"));
+            }
+            let client = env.cast_local::<raw::ClientTooltipComponent>(object)?;
+            Ok(View::new(frame, client))
+        }
+        #[cfg(all(rf_facade, not(rf_live = "type.ClientTooltipComponent")))]
+        {
+            let _ = create;
+            omitted("__rustfabric_use_v2[type.ClientTooltipComponent]__")
+        }
     }
 }
 

@@ -145,6 +145,8 @@
 //! the condition holds, including parents and rewards.
 
 pub mod attachment;
+pub mod fluid;
+pub mod lookup;
 pub use attachment::{AttachmentOptions, AttachmentTarget, AttachmentValue, EntityAttachment};
 mod batch;
 mod menu;
@@ -384,6 +386,7 @@ pub enum RegistrationError {
     DescriptorFull,
     IncompatibleBlockItem,
     UnregisteredBlock,
+    InvalidItemFluid,
     InvalidMenu,
     InvalidBlockSettings,
     IncompatibleSpawnEgg,
@@ -402,13 +405,16 @@ impl fmt::Display for RegistrationError {
             InvalidDurability => "expected positive item durability",
             StackableDamageable => "a damageable item must have a stack size of one",
             IncompatibleBlockItem => "a block item cannot override use or act as a spawn egg",
-            UnregisteredBlock => "register this block before its item",
+            UnregisteredBlock => "register this block before its item or provider",
+            InvalidItemFluid => {
+                "expected distinct nonempty items and a positive fluid amount fitting a Java long"
+            }
             InvalidMenu => {
                 "menus require one to six rows and a nonempty title of at most 1024 UTF-8 bytes"
             }
             InvalidBlockSettings => "invalid block strength, blast resistance or light level",
             IncompatibleSpawnEgg => "a spawn egg cannot override item use",
-            UnregisteredMob => "register this mob before its spawn egg",
+            UnregisteredMob => "register this mob before its spawn egg or provider",
             DescriptorFull => "registration data exceed the 64 KiB limit",
         })
     }
@@ -424,6 +430,8 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
     if kind != 1
         || !(fabric_bindings::CONTENT_ITEMS
             || fabric_bindings::CONTENT_MOBS
+            || fabric_bindings::CONTENT_ITEM_FLUIDS
+            || fabric_bindings::CONTENT_PROVIDERS
             || fabric_bindings::CONTENT_ATTACHMENTS
             || fabric_bindings::CONTENT_MENUS
             || fabric_bindings::CONTENT_BLOCKS)
@@ -460,10 +468,24 @@ pub fn initialize(entries: &fabric_runtime::Entries, kind: i32, id: &'static str
                 blocks()
             }
         };
-        if fabric_bindings::CONTENT_ATTACHMENTS {
-            attachment::initialize(id, menus)
+        let attachments = || {
+            if fabric_bindings::CONTENT_ATTACHMENTS {
+                attachment::initialize(id, menus)
+            } else {
+                menus()
+            }
+        };
+        let providers = || {
+            if fabric_bindings::CONTENT_PROVIDERS {
+                lookup::initialize(id, attachments)
+            } else {
+                attachments()
+            }
+        };
+        if fabric_bindings::CONTENT_ITEM_FLUIDS {
+            fluid::initialize(id, providers)
         } else {
-            menus()
+            providers()
         }
     })
     .unwrap_or(-2)

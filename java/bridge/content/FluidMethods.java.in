@@ -1,0 +1,66 @@
+    private static final net.minecraft.core.Direction[] FLUID_SIDES = net.minecraft.core.Direction.values();
+
+    private static net.fabricmc.fabric.api.transfer.v1.storage.Storage<
+            net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant> fluidStorage(
+            Object world, int x, int y, int z, int face) {
+        if (!(world instanceof net.minecraft.server.level.ServerLevel level) || !level.getServer().isSameThread()
+                || face < -1 || face >= FLUID_SIDES.length) {
+            throw new IllegalStateException("Fluid access requires a server level, owner thread and valid face");
+        }
+        var pos = new net.minecraft.core.BlockPos(x, y, z);
+        if (!level.isInWorldBounds(pos) || !level.getChunkSource().hasChunk(x >> 4, z >> 4)) return null;
+        return net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED.find(level, pos,
+            face < 0 ? null : FLUID_SIDES[face]);
+    }
+
+    // @if content.fluid_read
+    private static byte[] fluidSnapshot(Object world, int x, int y, int z, int face) throws java.io.IOException {
+        var storage = fluidStorage(world, x, y, z, face);
+        if (storage == null) return null;
+        var bytes = new java.io.ByteArrayOutputStream();
+        var output = new java.io.DataOutputStream(bytes);
+        for (var view : storage) {
+            var variant = view.getResource();
+            String name = view.isResourceBlank() ? "" : net.minecraft.core.registries.BuiltInRegistries.FLUID
+                .getKey(variant.getFluid()).toString();
+            if (name.length() > 65535 || bytes.size() + 19 + name.length() > (1 << 20)) {
+                throw new IllegalStateException("Fluid snapshot exceeds the transfer limit");
+            }
+            output.writeShort(name.length());
+            output.writeBytes(name);
+            output.writeBoolean(variant.hasComponents());
+            output.writeLong(view.getAmount());
+            output.writeLong(view.getCapacity());
+        }
+        return bytes.toByteArray();
+    }
+    // @end
+
+    // @if content.fluid_write
+    private static long fluidTransfer(Object world, int x, int y, int z, int face,
+            String fluid, long amount, int policy, boolean insert) {
+        if (amount < 0 || policy < 0 || policy > 2 || net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.isOpen()) {
+            return -2;
+        }
+        var storage = fluidStorage(world, x, y, z, face);
+        if (storage == null) return -1;
+        var type = net.minecraft.core.registries.BuiltInRegistries.FLUID
+            .getOptional(net.minecraft.resources.Identifier.parse(fluid)).orElse(null);
+        if (type == null) return -2;
+        var variant = net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant.of(type);
+        if (variant.isBlank() || variant.getFluid() != type) return -2;
+        try (var transaction = net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.openOuter()) {
+            long moved = -1;
+            // @if content.fluids.insert.v1
+            if (insert) moved = storage.insert(variant, amount, transaction);
+            // @end
+            // @if content.fluids.extract.v1
+            if (!insert) moved = storage.extract(variant, amount, transaction);
+            // @end
+            if (moved < 0 || moved > amount) return -2;
+            if (policy == 2 && moved != amount) return 0;
+            if (policy != 0) transaction.commit();
+            return moved;
+        }
+    }
+    // @end

@@ -188,23 +188,25 @@ fn read_bundle(reader: impl Read + Seek, scope: Scope) -> Result<(String, Module
 
 fn match_catalog(modules: &mut Modules, events: &[fabric_codegen::Event]) -> Result<()> {
     for event in events {
-        let slot = modules
-            .get_mut(&event.module)
-            .and_then(|classes| classes.get_mut(&event.owner))
-            .and_then(|class| class.fields.get_mut(&event.name))
-            .with_context(|| {
-                format!(
-                    "catalog field absent from {}: {}.{}",
-                    event.module, event.owner, event.name
-                )
-            })?;
-        ensure!(
-            slot.is_none(),
-            "duplicate registration for {}.{}",
-            event.owner,
-            event.name
-        );
-        *slot = Some(event.id);
+        for owner in event.owners() {
+            let slot = modules
+                .get_mut(&event.module)
+                .and_then(|classes| classes.get_mut(owner))
+                .and_then(|class| class.fields.get_mut(&event.name))
+                .with_context(|| {
+                    format!(
+                        "catalog field absent from {}: {}.{}",
+                        event.module, owner, event.name
+                    )
+                })?;
+            ensure!(
+                slot.is_none(),
+                "duplicate registration for {}.{}",
+                owner,
+                event.name
+            );
+            *slot = Some(event.id);
+        }
     }
     Ok(())
 }
@@ -328,7 +330,7 @@ mod tests {
         assert_eq!(version, "0.170.1+26.4.1");
         assert_eq!(modules.len(), 45);
         let events = fabric_codegen::events();
-        let selected = events.len();
+        let selected: usize = events.iter().map(|e| e.owners().count()).sum();
         match_catalog(&mut modules, &events)?;
         let counts = Counts::from_classes(modules.values().flat_map(|m| m.values()));
         assert_eq!((counts.top_level, counts.nested), (391, 322));

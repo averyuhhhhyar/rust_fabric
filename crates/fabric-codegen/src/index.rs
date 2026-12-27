@@ -151,13 +151,27 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             })
             .collect::<Vec<_>>()
             .join(", ");
+        let params = match event.behavior {
+            Behavior::PermissionRequest => {
+                "subject: PermissionSubject, permission: PermissionKey".into()
+            }
+            Behavior::PrepareOffline => "subject: PermissionSubject".into(),
+            Behavior::CombinedFluids => "item: FluidContainer".into(),
+            _ => params,
+        };
         let value = match event.behavior {
+            Behavior::PermissionRequest => "Option<PermissionValue>",
+            Behavior::PrepareOffline => "Option<String>",
+            Behavior::CombinedFluids => "Option<ItemFluid>",
             Behavior::Notify | Behavior::Ordered => "()",
             Behavior::FirstTriState => "TriState",
             Behavior::FirstNonPass => "InteractionResult",
             Behavior::FirstNonNull => "Option<InteractionResult>",
             Behavior::FirstEventResult => "EventResult",
             Behavior::FirstItemStack => "Option<ItemStack>",
+            Behavior::FirstAdvancement => "Option<Advancement>",
+            Behavior::FirstLootTable => "Option<LootTable>",
+            Behavior::FirstTooltip => "Option<Tooltip>",
             Behavior::FirstSleepingProblem => "Option<BedSleepingProblem>",
             Behavior::ChainComponent => "Option<Component>",
             Behavior::ChainPosition => "Option<[f64; 3]>",
@@ -165,22 +179,25 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             Behavior::ChainDirection => "Option<Direction>",
             _ => "bool",
         };
-        add(ApiEntry {
-            key: event.key(),
-            rust: format!(
-                "{root}::{}::{}  ({params}) -> Result<{value}>",
-                event.family(),
-                event.name
-            ),
-            java: format!("{}.{}", event.owner, event.name),
-            module: event.module,
-            behavior: Some(event.behavior),
-        });
+        for owner in event.owners() {
+            let family = owner.rsplit('.').next().unwrap();
+            add(ApiEntry {
+                key: event.key(),
+                rust: format!(
+                    "{root}::{family}::{}  ({params}) -> Result<{value}>",
+                    event.name
+                ),
+                java: format!("{owner}.{}", event.name),
+                module: event.module.clone(),
+                behavior: Some(event.behavior),
+            });
+        }
     }
     for (name, members) in &catalog.generated {
         let class = &api.classes[name];
         let module = class.module.as_deref().unwrap_or("minecraft");
         let root = match name.as_str() {
+            _ if module == "fabric-rendering-v1" => "fabric::minecraft::client",
             "PacketSender" => "fabric::networking",
             "EffectEventContext" => "fabric::entity",
             "Gui" | "Screen" => "fabric::minecraft::client::gui",
@@ -241,6 +258,71 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
                 behavior: None,
             });
         }
+    }
+    for (key, rust, java) in [
+        (
+            "content.item_fluids",
+            "fluid::ItemFluid::register(ItemKey, ItemKey, FluidKey, u64) -> Result<ItemFluid, RegistrationError>",
+            "fluid.FluidStorage.GENERAL_COMBINED_PROVIDER",
+        ),
+        (
+            "content.fluid_tank",
+            "BlockEntity::fluid_tank(FluidTank) -> BlockEntity",
+            "fluid.base.SingleFluidStorage",
+        ),
+        (
+            "content.fluid_read",
+            "fluid::FluidPort::snapshot(&impl LookupLevel) -> Result<Option<Vec<FluidView>>>",
+            "fluid.FluidStorage.SIDED",
+        ),
+        (
+            "content.fluids.insert.v1",
+            "fluid::FluidPort::insert(&impl LookupLevel, FluidKey, u64, Transfer) -> Result<Option<u64>> [write]",
+            "storage.Storage.insert",
+        ),
+        (
+            "content.fluids.extract.v1",
+            "fluid::FluidPort::extract(&impl LookupLevel, FluidKey, u64, Transfer) -> Result<Option<u64>> [write]",
+            "storage.Storage.extract",
+        ),
+    ] {
+        add(ApiEntry {
+            key: key.into(),
+            rust: format!("fabric::content::{rust}"),
+            java: format!("net.fabricmc.fabric.api.transfer.v1.{java}"),
+            module: "fabric-transfer-api-v1".into(),
+            behavior: None,
+        });
+    }
+    for (key, rust, java) in [
+        (
+            "content.block_provider",
+            "BlockLookup::register_for(BlockKey, fn(BlockQuery) -> Option<i32>)",
+            "block.BlockApiLookup.registerForBlocks",
+        ),
+        (
+            "content.entity_provider",
+            "EntityLookup::register_for(MobKey, fn(EntityQuery) -> Option<i32>)",
+            "entity.EntityApiLookup.registerForTypes",
+        ),
+        (
+            "content.block_lookup",
+            "BlockLookup::find(&impl LookupLevel, BlockPos, Option<Direction>) -> Result<Option<i32>>",
+            "block.BlockApiLookup.find",
+        ),
+        (
+            "content.entity_lookup",
+            "EntityLookup::find(&impl AttachmentTarget, Option<Direction>) -> Result<Option<i32>>",
+            "entity.EntityApiLookup.find",
+        ),
+    ] {
+        add(ApiEntry {
+            key: key.into(),
+            rust: format!("fabric::content::lookup::{rust}"),
+            java: format!("net.fabricmc.fabric.api.lookup.v1.{java}"),
+            module: "fabric-api-lookup-api-v1".into(),
+            behavior: None,
+        });
     }
     for (key, rust, java) in [
         (

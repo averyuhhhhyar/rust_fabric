@@ -293,6 +293,22 @@ fn expand(args: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
                     rf::create_mob(slot, id)
                 }
             }
+            rf::if_content_item_fluids! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "itemFluids")]
+                fn __rf_item_fluids(out: &mut [u8]) -> i32 {
+                    rf::content_item_fluids(out)
+                }
+            }
+            rf::if_content_providers! {
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "providers")]
+                fn __rf_providers(out: &mut [u8]) -> i32 {
+                    rf::content_lookup::take(out)
+                }
+                #[::fabric::java_export(class = #content_api, abi = "panama", name = "provider")]
+                fn __rf_provider(slot: i32, entity_id: i32, x: i32, y: i32, z: i32, side: i32) -> i64 {
+                    rf::content_lookup::invoke(slot, entity_id, x, y, z, side)
+                }
+            }
             rf::if_content_attachments! {
                 #[::fabric::java_export(class = #content_api, abi = "panama", name = "attachments")]
                 fn __rf_attachments(out: &mut [u8]) -> i32 {

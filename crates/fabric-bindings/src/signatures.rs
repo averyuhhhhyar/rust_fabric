@@ -1,19 +1,35 @@
 // Generated Rust signatures for the complete validated API.
-const SIGNATURES_API: u64 = 16827633889783613955u64;
+const SIGNATURES_API: u64 = 18111861413251908300u64;
 #[cfg(rf_facade)]
 mod signatures {
+    #[cfg(not(rf_live = "type.Advancement"))]
+    opaque!(Advancement);
+    #[cfg(not(rf_live = "type.AdvancementBuilder"))]
+    opaque!(AdvancementBuilder);
+    #[cfg(not(rf_live = "type.AdvancementHolder"))]
+    opaque!(AdvancementHolder);
+    #[cfg(not(rf_live = "type.AdvancementRegistry"))]
+    opaque!(AdvancementRegistry);
+    #[cfg(not(rf_live = "type.AvatarRenderState"))]
+    opaque!(AvatarRenderState);
     #[cfg(not(rf_live = "type.Block"))]
     opaque!(Block);
     #[cfg(not(rf_live = "type.BlockEntity"))]
     opaque!(BlockEntity);
     #[cfg(not(rf_live = "type.BlockHitResult"))]
     opaque!(BlockHitResult);
+    #[cfg(not(rf_live = "type.BlockModelBuilder"))]
+    opaque!(BlockModelBuilder);
+    #[cfg(not(rf_live = "type.BlockOutlineRenderState"))]
+    opaque!(BlockOutlineRenderState);
     #[cfg(not(rf_live = "type.BlockPos"))]
     opaque!(BlockPos);
     #[cfg(not(rf_live = "type.BlockState"))]
     opaque!(BlockState);
     #[cfg(not(rf_live = "type.BlockTransforms"))]
     opaque!(BlockTransforms);
+    #[cfg(not(rf_live = "type.Camera"))]
+    opaque!(Camera);
     #[cfg(not(rf_live = "type.ChannelList"))]
     opaque!(ChannelList);
     #[cfg(not(rf_live = "type.ChatTypeBound"))]
@@ -32,6 +48,8 @@ mod signatures {
     opaque!(ClientLevelData);
     #[cfg(not(rf_live = "type.ClientPacketListener"))]
     opaque!(ClientPacketListener);
+    #[cfg(not(rf_live = "type.ClientTooltipComponent"))]
+    opaque!(ClientTooltipComponent);
     #[cfg(not(rf_live = "type.CloseableResourceManager"))]
     opaque!(CloseableResourceManager);
     #[cfg(not(rf_live = "type.CommandBuildContext"))]
@@ -40,6 +58,8 @@ mod signatures {
     opaque!(CommandSourceStack);
     #[cfg(not(rf_live = "type.Component"))]
     opaque!(Component);
+    #[cfg(not(rf_live = "type.ContainerItemContext"))]
+    opaque!(ContainerItemContext);
     #[cfg(not(rf_live = "type.ConversionParams"))]
     opaque!(ConversionParams);
     #[cfg(not(rf_live = "type.CreativeModeTab"))]
@@ -50,6 +70,12 @@ mod signatures {
     opaque!(DamageSource);
     #[cfg(not(rf_live = "type.DefaultAttributeContext"))]
     opaque!(DefaultAttributeContext);
+    #[cfg(not(rf_live = "type.DeltaTracker"))]
+    opaque!(DeltaTracker);
+    #[cfg(not(rf_live = "type.DimensionHolder"))]
+    opaque!(DimensionHolder);
+    #[cfg(not(rf_live = "type.DynamicRegistryView"))]
+    opaque!(DynamicRegistryView);
     #[cfg(not(rf_live = "type.EffectEventContext"))]
     opaque!(EffectEventContext);
     #[cfg(not(rf_live = "type.EnchantmentBuilder"))]
@@ -60,18 +86,36 @@ mod signatures {
     opaque!(Entity);
     #[cfg(not(rf_live = "type.EntityHitResult"))]
     opaque!(EntityHitResult);
+    #[cfg(not(rf_live = "type.EntityRendererContext"))]
+    opaque!(EntityRendererContext);
+    #[cfg(not(rf_live = "type.EntityType"))]
+    opaque!(EntityType);
+    #[cfg(not(rf_live = "type.EnvironmentAttributeMap"))]
+    opaque!(EnvironmentAttributeMap);
+    #[cfg(not(rf_live = "type.EnvironmentAttributes"))]
+    opaque!(EnvironmentAttributes);
     #[cfg(not(rf_live = "type.EquipmentSlot"))]
     opaque!(EquipmentSlot);
     #[cfg(not(rf_live = "type.FeatureFlagSet"))]
     opaque!(FeatureFlagSet);
+    #[cfg(not(rf_live = "type.FluidState"))]
+    opaque!(FluidState);
+    #[cfg(not(rf_live = "type.Font"))]
+    opaque!(Font);
     #[cfg(not(rf_live = "type.FoodData"))]
     opaque!(FoodData);
     #[cfg(not(rf_live = "type.GameProfile"))]
     opaque!(GameProfile);
     #[cfg(not(rf_live = "type.Gui"))]
     opaque!(Gui);
+    #[cfg(not(rf_live = "type.GuiGraphicsExtractor"))]
+    opaque!(GuiGraphicsExtractor);
+    #[cfg(not(rf_live = "type.HitResult"))]
+    opaque!(HitResult);
     #[cfg(not(rf_live = "type.HolderProvider"))]
     opaque!(HolderProvider);
+    #[cfg(not(rf_live = "type.Identifier"))]
+    opaque!(Identifier);
     #[cfg(not(rf_live = "type.Instant"))]
     opaque!(Instant);
     #[cfg(not(rf_live = "type.IntegratedServer"))]
@@ -86,18 +130,48 @@ mod signatures {
     opaque!(ItemStack);
     #[cfg(not(rf_live = "type.Level"))]
     opaque!(Level);
+    #[cfg(not(rf_live = "type.LevelAccessor"))]
+    opaque!(LevelAccessor);
     #[cfg(not(rf_live = "type.LevelChunk"))]
     opaque!(LevelChunk);
     #[cfg(not(rf_live = "type.LevelData"))]
     opaque!(LevelData);
+    #[cfg(not(rf_live = "type.LevelExtractionContext"))]
+    opaque!(LevelExtractionContext);
+    #[cfg(not(rf_live = "type.LevelRenderPassRenderContext"))]
+    opaque!(LevelRenderPassRenderContext);
+    #[cfg(not(rf_live = "type.LevelRenderState"))]
+    opaque!(LevelRenderState);
+    #[cfg(not(rf_live = "type.LevelSubmitContext"))]
+    opaque!(LevelSubmitContext);
+    #[cfg(not(rf_live = "type.LevelTerrainRenderContext"))]
+    opaque!(LevelTerrainRenderContext);
+    #[cfg(not(rf_live = "type.LevelTranslucentRenderContext"))]
+    opaque!(LevelTranslucentRenderContext);
     #[cfg(not(rf_live = "type.LivingEntity"))]
     opaque!(LivingEntity);
+    #[cfg(not(rf_live = "type.LivingEntityRenderer"))]
+    opaque!(LivingEntityRenderer);
     #[cfg(not(rf_live = "type.LocalPlayer"))]
     opaque!(LocalPlayer);
     #[cfg(not(rf_live = "type.LoginPacketSender"))]
     opaque!(LoginPacketSender);
     #[cfg(not(rf_live = "type.LoginSynchronizer"))]
     opaque!(LoginSynchronizer);
+    #[cfg(not(rf_live = "type.LookupProvider"))]
+    opaque!(LookupProvider);
+    #[cfg(not(rf_live = "type.LootContext"))]
+    opaque!(LootContext);
+    #[cfg(not(rf_live = "type.LootDrops"))]
+    opaque!(LootDrops);
+    #[cfg(not(rf_live = "type.LootTable"))]
+    opaque!(LootTable);
+    #[cfg(not(rf_live = "type.LootTableBuilder"))]
+    opaque!(LootTableBuilder);
+    #[cfg(not(rf_live = "type.LootTableHolder"))]
+    opaque!(LootTableHolder);
+    #[cfg(not(rf_live = "type.LootTableRegistry"))]
+    opaque!(LootTableRegistry);
     #[cfg(not(rf_live = "type.Minecraft"))]
     opaque!(Minecraft);
     #[cfg(not(rf_live = "type.MinecraftServer"))]
@@ -110,6 +184,10 @@ mod signatures {
     opaque!(MutableComponent);
     #[cfg(not(rf_live = "type.PacketSender"))]
     opaque!(PacketSender);
+    #[cfg(not(rf_live = "type.PermissionContext"))]
+    opaque!(PermissionContext);
+    #[cfg(not(rf_live = "type.PermissionNode"))]
+    opaque!(PermissionNode);
     #[cfg(not(rf_live = "type.Player"))]
     opaque!(Player);
     #[cfg(not(rf_live = "type.PlayerChatMessage"))]
@@ -118,8 +196,12 @@ mod signatures {
     opaque!(PlayerList);
     #[cfg(not(rf_live = "type.RegistryAccess"))]
     opaque!(RegistryAccess);
+    #[cfg(not(rf_live = "type.RenderLayerRegistration"))]
+    opaque!(RenderLayerRegistration);
     #[cfg(not(rf_live = "type.ResourceKey"))]
     opaque!(ResourceKey);
+    #[cfg(not(rf_live = "type.ResourceManager"))]
+    opaque!(ResourceManager);
     #[cfg(not(rf_live = "type.ResourceSource"))]
     opaque!(ResourceSource);
     #[cfg(not(rf_live = "type.Screen"))]
@@ -140,6 +222,10 @@ mod signatures {
     opaque!(Slot);
     #[cfg(not(rf_live = "type.SlotAccess"))]
     opaque!(SlotAccess);
+    #[cfg(not(rf_live = "type.SynchronizedRecipes"))]
+    opaque!(SynchronizedRecipes);
+    #[cfg(not(rf_live = "type.TooltipComponent"))]
+    opaque!(TooltipComponent);
     #[cfg(not(rf_live = "type.TooltipContext"))]
     opaque!(TooltipContext);
     #[cfg(not(rf_live = "type.TooltipFlag"))]
@@ -151,6 +237,107 @@ mod signatures {
     #[cfg(not(rf_live = "type.Vec3"))]
     opaque!(Vec3);
 }
+///net.minecraft.advancements.Advancement
+pub type Advancement<'frame, 'local> = View<'frame, 'local, raw::Advancement<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> Advancement<'frame, 'local> {
+    #[cfg(not(rf_live = "method.Advancement.is_root"))]
+    #[inline]
+    pub fn is_root(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Advancement.is_root]__")
+    }
+}
+///net.minecraft.advancements.Advancement$Builder
+pub type AdvancementBuilder<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::AdvancementBuilder<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> AdvancementBuilder<'frame, 'local> {
+    #[cfg(not(rf_live = "method.AdvancementBuilder.parent_with_advancement_holder"))]
+    #[inline]
+    pub fn parent_with_advancement_holder(
+        &self,
+        arg0: &AdvancementHolder<'frame, 'local>,
+    ) -> Result<AdvancementBuilder<'frame, 'local>> {
+        let _ = (arg0,);
+        omitted(
+            "__rustfabric_use_v2[method.AdvancementBuilder.parent_with_advancement_holder]__",
+        )
+    }
+    #[cfg(not(rf_live = "method.AdvancementBuilder.parent_with_identifier"))]
+    #[inline]
+    pub fn parent_with_identifier(
+        &self,
+        arg0: &Identifier<'frame, 'local>,
+    ) -> Result<AdvancementBuilder<'frame, 'local>> {
+        let _ = (arg0,);
+        omitted(
+            "__rustfabric_use_v2[method.AdvancementBuilder.parent_with_identifier]__",
+        )
+    }
+    #[cfg(not(rf_live = "method.AdvancementBuilder.sends_telemetry_event"))]
+    #[inline]
+    pub fn sends_telemetry_event(&self) -> Result<AdvancementBuilder<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.AdvancementBuilder.sends_telemetry_event]__")
+    }
+}
+///net.minecraft.advancements.AdvancementHolder
+pub type AdvancementHolder<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::AdvancementHolder<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> AdvancementHolder<'frame, 'local> {}
+///net.minecraft.core.Registry
+pub type AdvancementRegistry<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::AdvancementRegistry<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> AdvancementRegistry<'frame, 'local> {}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AdvancementSource {
+    Vanilla,
+    Mod,
+    DataPack,
+    Replaced,
+    Unknown(i32),
+}
+impl AdvancementSource {
+    pub const fn from_ordinal(index: i32) -> Self {
+        match index {
+            0i32 => Self::Vanilla,
+            1i32 => Self::Mod,
+            2i32 => Self::DataPack,
+            3i32 => Self::Replaced,
+            other => Self::Unknown(other),
+        }
+    }
+    pub const fn ordinal(self) -> i32 {
+        match self {
+            Self::Vanilla => 0i32,
+            Self::Mod => 1i32,
+            Self::DataPack => 2i32,
+            Self::Replaced => 3i32,
+            Self::Unknown(index) => index,
+        }
+    }
+    pub const fn java_name(self) -> Option<&'static str> {
+        match self {
+            Self::Vanilla => Some("VANILLA"),
+            Self::Mod => Some("MOD"),
+            Self::DataPack => Some("DATA_PACK"),
+            Self::Replaced => Some("REPLACED"),
+            Self::Unknown(_) => None,
+        }
+    }
+}
 pub enum AnvilScreen {}
 impl projected::Screen for AnvilScreen {}
 impl EventScreen for AnvilScreen {
@@ -160,6 +347,33 @@ impl EventScreen for AnvilScreen {
 impl ScreenType for AnvilScreen {
     fn matches(_: &Screen<'_, '_>) -> Result<bool> {
         omitted("__rustfabric_use_v2[screen.AnvilScreen]__")
+    }
+}
+///net.minecraft.client.renderer.entity.state.AvatarRenderState
+pub type AvatarRenderState<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::AvatarRenderState<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> AvatarRenderState<'frame, 'local> {
+    #[cfg(not(rf_live = "method.AvatarRenderState.cape_flap"))]
+    #[inline]
+    pub fn cape_flap(&self) -> Result<f32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.AvatarRenderState.cape_flap]__")
+    }
+    #[cfg(not(rf_live = "method.AvatarRenderState.is_spectator"))]
+    #[inline]
+    pub fn is_spectator(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.AvatarRenderState.is_spectator]__")
+    }
+    #[cfg(not(rf_live = "method.AvatarRenderState.show_cape"))]
+    #[inline]
+    pub fn show_cape(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.AvatarRenderState.show_cape]__")
     }
 }
 ///net.minecraft.world.level.block.Block
@@ -271,6 +485,22 @@ impl<'frame, 'local> BlockHitResult<'frame, 'local> {
         omitted("__rustfabric_use_v2[method.BlockHitResult.location]__")
     }
 }
+///net.minecraft.client.renderer.block.BuiltInBlockModels$Builder
+pub type BlockModelBuilder<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::BlockModelBuilder<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> BlockModelBuilder<'frame, 'local> {}
+///net.minecraft.client.renderer.state.level.BlockOutlineRenderState
+pub type BlockOutlineRenderState<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::BlockOutlineRenderState<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> BlockOutlineRenderState<'frame, 'local> {}
 ///net.minecraft.core.BlockPos
 pub type BlockPos<'frame, 'local> = View<'frame, 'local, raw::BlockPos<'local>>;
 #[cfg(rf_facade)]
@@ -436,6 +666,35 @@ impl EventScreen for BookViewScreen {
 impl ScreenType for BookViewScreen {
     fn matches(_: &Screen<'_, '_>) -> Result<bool> {
         omitted("__rustfabric_use_v2[screen.BookViewScreen]__")
+    }
+}
+///net.minecraft.client.Camera
+pub type Camera<'frame, 'local> = View<'frame, 'local, raw::Camera<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> Camera<'frame, 'local> {
+    #[cfg(not(rf_live = "method.Camera.position"))]
+    #[inline]
+    pub fn position(&self) -> Result<Vec3<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Camera.position]__")
+    }
+    #[cfg(not(rf_live = "method.Camera.block_position"))]
+    #[inline]
+    pub fn block_position(&self) -> Result<BlockPos<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Camera.block_position]__")
+    }
+    #[cfg(not(rf_live = "method.Camera.x_rot"))]
+    #[inline]
+    pub fn x_rot(&self) -> Result<f32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Camera.x_rot]__")
+    }
+    #[cfg(not(rf_live = "method.Camera.y_rot"))]
+    #[inline]
+    pub fn y_rot(&self) -> Result<f32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Camera.y_rot]__")
     }
 }
 ///java.util.List
@@ -754,6 +1013,35 @@ impl<'frame, 'local> ClientPacketListener<'frame, 'local> {
         omitted("__rustfabric_use_v2[method.ClientPacketListener.has_client_loaded]__")
     }
 }
+///net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent
+pub type ClientTooltipComponent<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::ClientTooltipComponent<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> ClientTooltipComponent<'frame, 'local> {
+    #[cfg(not(rf_live = "method.ClientTooltipComponent.height"))]
+    #[inline]
+    pub fn height(&self, arg0: &Font<'frame, 'local>) -> Result<i32> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.ClientTooltipComponent.height]__")
+    }
+    #[cfg(not(rf_live = "method.ClientTooltipComponent.width"))]
+    #[inline]
+    pub fn width(&self, arg0: &Font<'frame, 'local>) -> Result<i32> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.ClientTooltipComponent.width]__")
+    }
+    #[cfg(not(rf_live = "method.ClientTooltipComponent.show_tooltip_with_item_in_hand"))]
+    #[inline]
+    pub fn show_tooltip_with_item_in_hand(&self) -> Result<bool> {
+        let _ = ();
+        omitted(
+            "__rustfabric_use_v2[method.ClientTooltipComponent.show_tooltip_with_item_in_hand]__",
+        )
+    }
+}
 ///net.minecraft.server.packs.resources.CloseableResourceManager
 pub type CloseableResourceManager<'frame, 'local> = View<
     'frame,
@@ -884,6 +1172,14 @@ impl<'frame, 'local> Component<'frame, 'local> {
         omitted("__rustfabric_use_v2[method.Component.siblings]__")
     }
 }
+///net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext
+pub type ContainerItemContext<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::ContainerItemContext<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> ContainerItemContext<'frame, 'local> {}
 pub enum ContainerScreen {}
 impl projected::Screen for ContainerScreen {}
 impl EventScreen for ContainerScreen {
@@ -1090,6 +1386,39 @@ pub type DefaultAttributeContext<'frame, 'local> = View<
 >;
 #[cfg(rf_facade)]
 impl<'frame, 'local> DefaultAttributeContext<'frame, 'local> {}
+///net.minecraft.client.DeltaTracker
+pub type DeltaTracker<'frame, 'local> = View<'frame, 'local, raw::DeltaTracker<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> DeltaTracker<'frame, 'local> {
+    #[cfg(not(rf_live = "method.DeltaTracker.game_time_delta_ticks"))]
+    #[inline]
+    pub fn game_time_delta_ticks(&self) -> Result<f32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.DeltaTracker.game_time_delta_ticks]__")
+    }
+    #[cfg(not(rf_live = "method.DeltaTracker.game_time_delta_partial_tick"))]
+    #[inline]
+    pub fn game_time_delta_partial_tick(&self, arg0: bool) -> Result<f32> {
+        let _ = (arg0,);
+        omitted(
+            "__rustfabric_use_v2[method.DeltaTracker.game_time_delta_partial_tick]__",
+        )
+    }
+    #[cfg(not(rf_live = "method.DeltaTracker.realtime_delta_ticks"))]
+    #[inline]
+    pub fn realtime_delta_ticks(&self) -> Result<f32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.DeltaTracker.realtime_delta_ticks]__")
+    }
+}
+///net.minecraft.core.Holder
+pub type DimensionHolder<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::DimensionHolder<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> DimensionHolder<'frame, 'local> {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Direction {
     Down,
@@ -1133,6 +1462,21 @@ impl Direction {
             Self::East => Some("EAST"),
             Self::Unknown(_) => None,
         }
+    }
+}
+///net.fabricmc.fabric.api.event.registry.DynamicRegistryView
+pub type DynamicRegistryView<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::DynamicRegistryView<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> DynamicRegistryView<'frame, 'local> {
+    #[cfg(not(rf_live = "method.DynamicRegistryView.as_registry_access"))]
+    #[inline]
+    pub fn as_registry_access(&self) -> Result<RegistryAccess<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.DynamicRegistryView.as_registry_access]__")
     }
 }
 ///net.fabricmc.fabric.api.entity.event.v1.effect.EffectEventContext
@@ -1461,6 +1805,14 @@ impl<'frame, 'local> EntityHitResult<'frame, 'local> {
         omitted("__rustfabric_use_v2[method.EntityHitResult.location]__")
     }
 }
+///net.minecraft.client.renderer.entity.EntityRendererProvider$Context
+pub type EntityRendererContext<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::EntityRendererContext<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> EntityRendererContext<'frame, 'local> {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EntitySpawnReason {
     Natural,
@@ -1558,6 +1910,36 @@ impl EntitySpawnReason {
         }
     }
 }
+///net.minecraft.world.entity.EntityType
+pub type EntityType<'frame, 'local> = View<'frame, 'local, raw::EntityType<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> EntityType<'frame, 'local> {}
+///net.minecraft.world.attribute.EnvironmentAttributeMap
+pub type EnvironmentAttributeMap<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::EnvironmentAttributeMap<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> EnvironmentAttributeMap<'frame, 'local> {}
+///net.minecraft.world.attribute.EnvironmentAttributeMap$Builder
+pub type EnvironmentAttributes<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::EnvironmentAttributes<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> EnvironmentAttributes<'frame, 'local> {
+    #[cfg(not(rf_live = "method.EnvironmentAttributes.put_all"))]
+    #[inline]
+    pub fn put_all(
+        &self,
+        arg0: &EnvironmentAttributeMap<'frame, 'local>,
+    ) -> Result<EnvironmentAttributes<'frame, 'local>> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.EnvironmentAttributes.put_all]__")
+    }
+}
 ///net.minecraft.world.entity.EquipmentSlot
 pub type EquipmentSlot<'frame, 'local> = View<
     'frame,
@@ -1616,6 +1998,58 @@ impl<'frame, 'local> FeatureFlagSet<'frame, 'local> {
     pub fn is_empty(&self) -> Result<bool> {
         let _ = ();
         omitted("__rustfabric_use_v2[method.FeatureFlagSet.is_empty]__")
+    }
+}
+///net.minecraft.world.level.material.FluidState
+pub type FluidState<'frame, 'local> = View<'frame, 'local, raw::FluidState<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> FluidState<'frame, 'local> {
+    #[cfg(not(rf_live = "method.FluidState.is_source"))]
+    #[inline]
+    pub fn is_source(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.FluidState.is_source]__")
+    }
+    #[cfg(not(rf_live = "method.FluidState.is_falling"))]
+    #[inline]
+    pub fn is_falling(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.FluidState.is_falling]__")
+    }
+    #[cfg(not(rf_live = "method.FluidState.is_empty"))]
+    #[inline]
+    pub fn is_empty(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.FluidState.is_empty]__")
+    }
+    #[cfg(not(rf_live = "method.FluidState.own_height"))]
+    #[inline]
+    pub fn own_height(&self) -> Result<f32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.FluidState.own_height]__")
+    }
+    #[cfg(not(rf_live = "method.FluidState.is_full"))]
+    #[inline]
+    pub fn is_full(&self) -> Result<bool> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.FluidState.is_full]__")
+    }
+    #[cfg(not(rf_live = "method.FluidState.amount"))]
+    #[inline]
+    pub fn amount(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.FluidState.amount]__")
+    }
+}
+///net.minecraft.client.gui.Font
+pub type Font<'frame, 'local> = View<'frame, 'local, raw::Font<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> Font<'frame, 'local> {
+    #[cfg(not(rf_live = "method.Font.line_height"))]
+    #[inline]
+    pub fn line_height(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Font.line_height]__")
     }
 }
 ///net.minecraft.world.food.FoodData
@@ -1716,6 +2150,44 @@ impl<'frame, 'local> Gui<'frame, 'local> {
         omitted("__rustfabric_use_v2[method.Gui.screen]__")
     }
 }
+///net.minecraft.client.gui.GuiGraphicsExtractor
+pub type GuiGraphicsExtractor<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::GuiGraphicsExtractor<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> GuiGraphicsExtractor<'frame, 'local> {
+    #[cfg(not(rf_live = "method.GuiGraphicsExtractor.gui_width"))]
+    #[inline]
+    pub fn gui_width(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.GuiGraphicsExtractor.gui_width]__")
+    }
+    #[cfg(not(rf_live = "method.GuiGraphicsExtractor.gui_height"))]
+    #[inline]
+    pub fn gui_height(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.GuiGraphicsExtractor.gui_height]__")
+    }
+}
+///net.minecraft.world.phys.HitResult
+pub type HitResult<'frame, 'local> = View<'frame, 'local, raw::HitResult<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> HitResult<'frame, 'local> {
+    #[cfg(not(rf_live = "method.HitResult.type_"))]
+    #[inline]
+    pub fn type_(&self) -> Result<HitResultType> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.HitResult.type_]__")
+    }
+    #[cfg(not(rf_live = "method.HitResult.location"))]
+    #[inline]
+    pub fn location(&self) -> Result<Vec3<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.HitResult.location]__")
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HitResultType {
     Miss,
@@ -1757,6 +2229,29 @@ pub type HolderProvider<'frame, 'local> = View<
 >;
 #[cfg(rf_facade)]
 impl<'frame, 'local> HolderProvider<'frame, 'local> {}
+///net.minecraft.resources.Identifier
+pub type Identifier<'frame, 'local> = View<'frame, 'local, raw::Identifier<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> Identifier<'frame, 'local> {
+    #[cfg(not(rf_live = "method.Identifier.path"))]
+    #[inline]
+    pub fn path(&self) -> Result<String> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Identifier.path]__")
+    }
+    #[cfg(not(rf_live = "method.Identifier.namespace"))]
+    #[inline]
+    pub fn namespace(&self) -> Result<String> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Identifier.namespace]__")
+    }
+    #[cfg(not(rf_live = "method.Identifier.to_string"))]
+    #[inline]
+    pub fn to_string(&self) -> Result<String> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.Identifier.to_string]__")
+    }
+}
 ///java.time.Instant
 pub type Instant<'frame, 'local> = View<'frame, 'local, raw::Instant<'local>>;
 #[cfg(rf_facade)]
@@ -2179,6 +2674,14 @@ impl<'frame, 'local> Level<'frame, 'local> {
         omitted("__rustfabric_use_v2[method.Level.is_empty_block]__")
     }
 }
+///net.minecraft.world.level.LevelAccessor
+pub type LevelAccessor<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::LevelAccessor<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> LevelAccessor<'frame, 'local> {}
 ///net.minecraft.world.level.chunk.LevelChunk
 pub type LevelChunk<'frame, 'local> = View<'frame, 'local, raw::LevelChunk<'local>>;
 #[cfg(rf_facade)]
@@ -2253,6 +2756,122 @@ impl<'frame, 'local> LevelData<'frame, 'local> {
     pub fn is_difficulty_locked(&self) -> Result<bool> {
         let _ = ();
         omitted("__rustfabric_use_v2[method.LevelData.is_difficulty_locked]__")
+    }
+}
+///net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext
+pub type LevelExtractionContext<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::LevelExtractionContext<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> LevelExtractionContext<'frame, 'local> {
+    #[cfg(not(rf_live = "method.LevelExtractionContext.level"))]
+    #[inline]
+    pub fn level(&self) -> Result<ClientLevel<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.LevelExtractionContext.level]__")
+    }
+    #[cfg(not(rf_live = "method.LevelExtractionContext.camera"))]
+    #[inline]
+    pub fn camera(&self) -> Result<Camera<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.LevelExtractionContext.camera]__")
+    }
+    #[cfg(not(rf_live = "method.LevelExtractionContext.delta_tracker"))]
+    #[inline]
+    pub fn delta_tracker(&self) -> Result<DeltaTracker<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.LevelExtractionContext.delta_tracker]__")
+    }
+    #[cfg(not(rf_live = "method.LevelExtractionContext.level_state"))]
+    #[inline]
+    pub fn level_state(&self) -> Result<LevelRenderState<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.LevelExtractionContext.level_state]__")
+    }
+}
+///net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderPassRenderContext
+pub type LevelRenderPassRenderContext<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::LevelRenderPassRenderContext<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> LevelRenderPassRenderContext<'frame, 'local> {
+    #[cfg(not(rf_live = "method.LevelRenderPassRenderContext.level_state"))]
+    #[inline]
+    pub fn level_state(&self) -> Result<LevelRenderState<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.LevelRenderPassRenderContext.level_state]__")
+    }
+}
+///net.minecraft.client.renderer.state.level.LevelRenderState
+pub type LevelRenderState<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::LevelRenderState<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> LevelRenderState<'frame, 'local> {
+    #[cfg(not(rf_live = "method.LevelRenderState.game_time"))]
+    #[inline]
+    pub fn game_time(&self) -> Result<i64> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.LevelRenderState.game_time]__")
+    }
+    #[cfg(not(rf_live = "method.LevelRenderState.cloud_color"))]
+    #[inline]
+    pub fn cloud_color(&self) -> Result<i32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.LevelRenderState.cloud_color]__")
+    }
+}
+///net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext
+pub type LevelSubmitContext<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::LevelSubmitContext<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> LevelSubmitContext<'frame, 'local> {
+    #[cfg(not(rf_live = "method.LevelSubmitContext.level_state"))]
+    #[inline]
+    pub fn level_state(&self) -> Result<LevelRenderState<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.LevelSubmitContext.level_state]__")
+    }
+}
+///net.fabricmc.fabric.api.client.rendering.v1.level.LevelTerrainRenderContext
+pub type LevelTerrainRenderContext<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::LevelTerrainRenderContext<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> LevelTerrainRenderContext<'frame, 'local> {
+    #[cfg(not(rf_live = "method.LevelTerrainRenderContext.level_state"))]
+    #[inline]
+    pub fn level_state(&self) -> Result<LevelRenderState<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.LevelTerrainRenderContext.level_state]__")
+    }
+}
+///net.fabricmc.fabric.api.client.rendering.v1.level.LevelTranslucentRenderContext
+pub type LevelTranslucentRenderContext<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::LevelTranslucentRenderContext<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> LevelTranslucentRenderContext<'frame, 'local> {
+    #[cfg(not(rf_live = "method.LevelTranslucentRenderContext.level_state"))]
+    #[inline]
+    pub fn level_state(&self) -> Result<LevelRenderState<'frame, 'local>> {
+        let _ = ();
+        omitted(
+            "__rustfabric_use_v2[method.LevelTranslucentRenderContext.level_state]__",
+        )
     }
 }
 ///net.minecraft.world.entity.LivingEntity
@@ -2572,6 +3191,14 @@ impl<'frame, 'local> LivingEntity<'frame, 'local> {
         omitted("__rustfabric_use_v2[method.LivingEntity.is_removed]__")
     }
 }
+///net.minecraft.client.renderer.entity.LivingEntityRenderer
+pub type LivingEntityRenderer<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::LivingEntityRenderer<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> LivingEntityRenderer<'frame, 'local> {}
 ///net.minecraft.client.player.LocalPlayer
 pub type LocalPlayer<'frame, 'local> = View<'frame, 'local, raw::LocalPlayer<'local>>;
 #[cfg(rf_facade)]
@@ -2959,6 +3586,104 @@ pub type LoginSynchronizer<'frame, 'local> = View<
 >;
 #[cfg(rf_facade)]
 impl<'frame, 'local> LoginSynchronizer<'frame, 'local> {}
+///net.minecraft.core.HolderLookup$Provider
+pub type LookupProvider<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::LookupProvider<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> LookupProvider<'frame, 'local> {}
+///net.minecraft.world.level.storage.loot.LootContext
+pub type LootContext<'frame, 'local> = View<'frame, 'local, raw::LootContext<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> LootContext<'frame, 'local> {
+    #[cfg(not(rf_live = "method.LootContext.luck"))]
+    #[inline]
+    pub fn luck(&self) -> Result<f32> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.LootContext.luck]__")
+    }
+}
+///java.util.List
+pub type LootDrops<'frame, 'local> = View<'frame, 'local, raw::LootDrops<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> LootDrops<'frame, 'local> {}
+///net.minecraft.world.level.storage.loot.LootTable
+pub type LootTable<'frame, 'local> = View<'frame, 'local, raw::LootTable<'local>>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> LootTable<'frame, 'local> {}
+///net.minecraft.world.level.storage.loot.LootTable$Builder
+pub type LootTableBuilder<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::LootTableBuilder<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> LootTableBuilder<'frame, 'local> {
+    #[cfg(not(rf_live = "method.LootTableBuilder.set_random_sequence"))]
+    #[inline]
+    pub fn set_random_sequence(
+        &self,
+        arg0: &Identifier<'frame, 'local>,
+    ) -> Result<LootTableBuilder<'frame, 'local>> {
+        let _ = (arg0,);
+        omitted("__rustfabric_use_v2[method.LootTableBuilder.set_random_sequence]__")
+    }
+}
+///net.minecraft.core.Holder
+pub type LootTableHolder<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::LootTableHolder<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> LootTableHolder<'frame, 'local> {}
+///net.minecraft.core.Registry
+pub type LootTableRegistry<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::LootTableRegistry<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> LootTableRegistry<'frame, 'local> {}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LootTableSource {
+    Vanilla,
+    Mod,
+    DataPack,
+    Replaced,
+    Unknown(i32),
+}
+impl LootTableSource {
+    pub const fn from_ordinal(index: i32) -> Self {
+        match index {
+            0i32 => Self::Vanilla,
+            1i32 => Self::Mod,
+            2i32 => Self::DataPack,
+            3i32 => Self::Replaced,
+            other => Self::Unknown(other),
+        }
+    }
+    pub const fn ordinal(self) -> i32 {
+        match self {
+            Self::Vanilla => 0i32,
+            Self::Mod => 1i32,
+            Self::DataPack => 2i32,
+            Self::Replaced => 3i32,
+            Self::Unknown(index) => index,
+        }
+    }
+    pub const fn java_name(self) -> Option<&'static str> {
+        match self {
+            Self::Vanilla => Some("VANILLA"),
+            Self::Mod => Some("MOD"),
+            Self::DataPack => Some("DATA_PACK"),
+            Self::Replaced => Some("REPLACED"),
+            Self::Unknown(_) => None,
+        }
+    }
+}
 ///net.minecraft.client.Minecraft
 pub type Minecraft<'frame, 'local> = View<'frame, 'local, raw::Minecraft<'local>>;
 #[cfg(rf_facade)]
@@ -3259,6 +3984,22 @@ impl ScreenType for PauseScreen {
         omitted("__rustfabric_use_v2[screen.PauseScreen]__")
     }
 }
+///net.fabricmc.fabric.api.permission.v1.PermissionContext
+pub type PermissionContext<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::PermissionContext<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> PermissionContext<'frame, 'local> {}
+///net.fabricmc.fabric.api.permission.v1.PermissionNode
+pub type PermissionNode<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::PermissionNode<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> PermissionNode<'frame, 'local> {}
 ///net.minecraft.world.entity.player.Player
 pub type Player<'frame, 'local> = View<'frame, 'local, raw::Player<'local>>;
 #[cfg(rf_facade)]
@@ -3820,10 +4561,39 @@ pub type RegistryAccess<'frame, 'local> = View<
 >;
 #[cfg(rf_facade)]
 impl<'frame, 'local> RegistryAccess<'frame, 'local> {}
+///net.fabricmc.fabric.api.client.rendering.v1.LivingEntityRenderLayerRegistrationCallback$RegistrationHelper
+pub type RenderLayerRegistration<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::RenderLayerRegistration<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> RenderLayerRegistration<'frame, 'local> {}
 ///net.minecraft.resources.ResourceKey
 pub type ResourceKey<'frame, 'local> = View<'frame, 'local, raw::ResourceKey<'local>>;
 #[cfg(rf_facade)]
-impl<'frame, 'local> ResourceKey<'frame, 'local> {}
+impl<'frame, 'local> ResourceKey<'frame, 'local> {
+    #[cfg(not(rf_live = "method.ResourceKey.identifier"))]
+    #[inline]
+    pub fn identifier(&self) -> Result<Identifier<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.ResourceKey.identifier]__")
+    }
+    #[cfg(not(rf_live = "method.ResourceKey.registry"))]
+    #[inline]
+    pub fn registry(&self) -> Result<Identifier<'frame, 'local>> {
+        let _ = ();
+        omitted("__rustfabric_use_v2[method.ResourceKey.registry]__")
+    }
+}
+///net.minecraft.server.packs.resources.ResourceManager
+pub type ResourceManager<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::ResourceManager<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> ResourceManager<'frame, 'local> {}
 ///net.fabricmc.fabric.api.item.v1.ResourceSource
 pub type ResourceSource<'frame, 'local> = View<
     'frame,
@@ -4508,6 +5278,14 @@ impl<'frame, 'local> SlotAccess<'frame, 'local> {
         omitted("__rustfabric_use_v2[method.SlotAccess.stack]__")
     }
 }
+///net.fabricmc.fabric.api.recipe.v1.sync.SynchronizedRecipes
+pub type SynchronizedRecipes<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::SynchronizedRecipes<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> SynchronizedRecipes<'frame, 'local> {}
 pub enum TitleScreen {}
 impl projected::Screen for TitleScreen {}
 impl EventScreen for TitleScreen {
@@ -4519,6 +5297,14 @@ impl ScreenType for TitleScreen {
         omitted("__rustfabric_use_v2[screen.TitleScreen]__")
     }
 }
+///net.minecraft.world.inventory.tooltip.TooltipComponent
+pub type TooltipComponent<'frame, 'local> = View<
+    'frame,
+    'local,
+    raw::TooltipComponent<'local>,
+>;
+#[cfg(rf_facade)]
+impl<'frame, 'local> TooltipComponent<'frame, 'local> {}
 ///net.minecraft.world.item.Item$TooltipContext
 pub type TooltipContext<'frame, 'local> = View<
     'frame,
@@ -4684,12 +5470,20 @@ pub enum Stored<'frame, 'local> {
     Text(std::sync::Arc<str>),
     ObjectResult(Auto<'local, jni::objects::JObjectArray<'local>>),
     PositionResult(Auto<'local, jni::objects::JDoubleArray<'local>>),
+    Advancement(Advancement<'frame, 'local>),
+    AdvancementBuilder(AdvancementBuilder<'frame, 'local>),
+    AdvancementHolder(AdvancementHolder<'frame, 'local>),
+    AdvancementRegistry(AdvancementRegistry<'frame, 'local>),
+    AvatarRenderState(AvatarRenderState<'frame, 'local>),
     Block(Block<'frame, 'local>),
     BlockEntity(BlockEntity<'frame, 'local>),
     BlockHitResult(BlockHitResult<'frame, 'local>),
+    BlockModelBuilder(BlockModelBuilder<'frame, 'local>),
+    BlockOutlineRenderState(BlockOutlineRenderState<'frame, 'local>),
     BlockPos(BlockPos<'frame, 'local>),
     BlockState(BlockState<'frame, 'local>),
     BlockTransforms(BlockTransforms<'frame, 'local>),
+    Camera(Camera<'frame, 'local>),
     ChannelList(ChannelList<'frame, 'local>),
     ChatTypeBound(ChatTypeBound<'frame, 'local>),
     ChunkPos(ChunkPos<'frame, 'local>),
@@ -4701,26 +5495,40 @@ pub enum Stored<'frame, 'local> {
     ClientLevel(ClientLevel<'frame, 'local>),
     ClientLevelData(ClientLevelData<'frame, 'local>),
     ClientPacketListener(ClientPacketListener<'frame, 'local>),
+    ClientTooltipComponent(ClientTooltipComponent<'frame, 'local>),
     CloseableResourceManager(CloseableResourceManager<'frame, 'local>),
     CommandBuildContext(CommandBuildContext<'frame, 'local>),
     CommandSourceStack(CommandSourceStack<'frame, 'local>),
     Component(Component<'frame, 'local>),
+    ContainerItemContext(ContainerItemContext<'frame, 'local>),
     ConversionParams(ConversionParams<'frame, 'local>),
     CreativeModeTab(CreativeModeTab<'frame, 'local>),
     CreativeTabOutput(CreativeTabOutput<'frame, 'local>),
     DamageSource(DamageSource<'frame, 'local>),
     DefaultAttributeContext(DefaultAttributeContext<'frame, 'local>),
+    DeltaTracker(DeltaTracker<'frame, 'local>),
+    DimensionHolder(DimensionHolder<'frame, 'local>),
+    DynamicRegistryView(DynamicRegistryView<'frame, 'local>),
     EffectEventContext(EffectEventContext<'frame, 'local>),
     EnchantmentBuilder(EnchantmentBuilder<'frame, 'local>),
     EnchantmentHolder(EnchantmentHolder<'frame, 'local>),
     Entity(Entity<'frame, 'local>),
     EntityHitResult(EntityHitResult<'frame, 'local>),
+    EntityRendererContext(EntityRendererContext<'frame, 'local>),
+    EntityType(EntityType<'frame, 'local>),
+    EnvironmentAttributeMap(EnvironmentAttributeMap<'frame, 'local>),
+    EnvironmentAttributes(EnvironmentAttributes<'frame, 'local>),
     EquipmentSlot(EquipmentSlot<'frame, 'local>),
     FeatureFlagSet(FeatureFlagSet<'frame, 'local>),
+    FluidState(FluidState<'frame, 'local>),
+    Font(Font<'frame, 'local>),
     FoodData(FoodData<'frame, 'local>),
     GameProfile(GameProfile<'frame, 'local>),
     Gui(Gui<'frame, 'local>),
+    GuiGraphicsExtractor(GuiGraphicsExtractor<'frame, 'local>),
+    HitResult(HitResult<'frame, 'local>),
     HolderProvider(HolderProvider<'frame, 'local>),
+    Identifier(Identifier<'frame, 'local>),
     Instant(Instant<'frame, 'local>),
     IntegratedServer(IntegratedServer<'frame, 'local>),
     Inventory(Inventory<'frame, 'local>),
@@ -4728,23 +5536,42 @@ pub enum Stored<'frame, 'local> {
     ItemComponentContext(ItemComponentContext<'frame, 'local>),
     ItemStack(ItemStack<'frame, 'local>),
     Level(Level<'frame, 'local>),
+    LevelAccessor(LevelAccessor<'frame, 'local>),
     LevelChunk(LevelChunk<'frame, 'local>),
     LevelData(LevelData<'frame, 'local>),
+    LevelExtractionContext(LevelExtractionContext<'frame, 'local>),
+    LevelRenderPassRenderContext(LevelRenderPassRenderContext<'frame, 'local>),
+    LevelRenderState(LevelRenderState<'frame, 'local>),
+    LevelSubmitContext(LevelSubmitContext<'frame, 'local>),
+    LevelTerrainRenderContext(LevelTerrainRenderContext<'frame, 'local>),
+    LevelTranslucentRenderContext(LevelTranslucentRenderContext<'frame, 'local>),
     LivingEntity(LivingEntity<'frame, 'local>),
+    LivingEntityRenderer(LivingEntityRenderer<'frame, 'local>),
     LocalPlayer(LocalPlayer<'frame, 'local>),
     LoginPacketSender(LoginPacketSender<'frame, 'local>),
     LoginSynchronizer(LoginSynchronizer<'frame, 'local>),
+    LookupProvider(LookupProvider<'frame, 'local>),
+    LootContext(LootContext<'frame, 'local>),
+    LootDrops(LootDrops<'frame, 'local>),
+    LootTable(LootTable<'frame, 'local>),
+    LootTableBuilder(LootTableBuilder<'frame, 'local>),
+    LootTableHolder(LootTableHolder<'frame, 'local>),
+    LootTableRegistry(LootTableRegistry<'frame, 'local>),
     Minecraft(Minecraft<'frame, 'local>),
     MinecraftServer(MinecraftServer<'frame, 'local>),
     Mob(Mob<'frame, 'local>),
     MobEffectInstance(MobEffectInstance<'frame, 'local>),
     MutableComponent(MutableComponent<'frame, 'local>),
     PacketSender(PacketSender<'frame, 'local>),
+    PermissionContext(PermissionContext<'frame, 'local>),
+    PermissionNode(PermissionNode<'frame, 'local>),
     Player(Player<'frame, 'local>),
     PlayerChatMessage(PlayerChatMessage<'frame, 'local>),
     PlayerList(PlayerList<'frame, 'local>),
     RegistryAccess(RegistryAccess<'frame, 'local>),
+    RenderLayerRegistration(RenderLayerRegistration<'frame, 'local>),
     ResourceKey(ResourceKey<'frame, 'local>),
+    ResourceManager(ResourceManager<'frame, 'local>),
     ResourceSource(ResourceSource<'frame, 'local>),
     Screen(Screen<'frame, 'local>),
     ServerCommandDispatcher(ServerCommandDispatcher<'frame, 'local>),
@@ -4757,6 +5584,8 @@ pub enum Stored<'frame, 'local> {
     ServerPlayer(ServerPlayer<'frame, 'local>),
     Slot(Slot<'frame, 'local>),
     SlotAccess(SlotAccess<'frame, 'local>),
+    SynchronizedRecipes(SynchronizedRecipes<'frame, 'local>),
+    TooltipComponent(TooltipComponent<'frame, 'local>),
     TooltipContext(TooltipContext<'frame, 'local>),
     TooltipFlag(TooltipFlag<'frame, 'local>),
     TooltipLines(TooltipLines<'frame, 'local>),

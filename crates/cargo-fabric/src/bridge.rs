@@ -454,9 +454,33 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
     } else {
         String::new()
     };
+    if plan.includes("content.item_fluids") {
+        install.insert_str(
+            0,
+            "if (kind == 1) ContentItemFluids.install();\n            ",
+        );
+    }
     if plan.includes("content.items") {
         install.insert_str(0, "if (kind == 1) ContentItems.install();\n            ");
     }
+    if plan.includes("content.providers") {
+        install.insert_str(
+            0,
+            "if (kind == 1) ContentProviders.install();\n            ",
+        );
+    }
+    let fluids = if plan.includes("content.fluid_access") {
+        selected(
+            include_str!("../../../java/bridge/content/FluidMethods.java.in"),
+            |key| plan.includes(key),
+        )
+    } else {
+        String::new()
+    };
+    let lookups = selected(
+        include_str!("../../../java/bridge/content/LookupMethods.java.in"),
+        |key| plan.includes(key),
+    );
     let attachments = if plan.includes("content.attachments") {
         install.insert_str(
             0,
@@ -503,7 +527,10 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         .replace("@EVENTS@", &adapters(plan))
         .replace(
             "@HELPERS@",
-            &format!("{}{attachments}{menus}{held}{decorators}", game_data(plan)),
+            &format!(
+                "{}{fluids}{lookups}{attachments}{menus}{held}{decorators}",
+                game_data(plan)
+            ),
         )
         .replace("@REFLECTION@", &hooks::reflection(m, plan)?))
 }
@@ -997,6 +1024,26 @@ fn check_native_resources(
         ),
         ("itemKeys", plan.includes("table.items"), "()[B"),
         ("blockKeys", plan.includes("table.blocks"), "()[B"),
+        (
+            "fluidSnapshot",
+            plan.includes("content.fluid_read"),
+            "(Ljava/lang/Object;IIII)[B",
+        ),
+        (
+            "fluidTransfer",
+            plan.includes("content.fluid_write"),
+            "(Ljava/lang/Object;IIIILjava/lang/String;JIZ)J",
+        ),
+        (
+            "blockLookup",
+            plan.includes("content.block_lookup"),
+            "(Ljava/lang/Object;Ljava/lang/String;IIII)J",
+        ),
+        (
+            "entityLookup",
+            plan.includes("content.entity_lookup"),
+            "(Ljava/lang/Object;Ljava/lang/String;I)J",
+        ),
         (
             "attachmentRead",
             plan.includes("content.attachment_read"),

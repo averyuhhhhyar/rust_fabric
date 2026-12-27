@@ -11,6 +11,7 @@ import net.fabricmc.fabric.api.item.v1.ItemClickBehaviorCallback;
 import net.fabricmc.fabric.api.util.EventResult;
 import net.fabricmc.fabric.api.util.TriState;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -118,6 +119,20 @@ public final class PickItemTest {
         var entity = PlayerPickItemEvents.ENTITY.invoker();
         test.assertTrue(entity.onPickItemFromEntity(player, player, true) == main, "Entity stack");
         test.assertTrue(entity.onPickItemFromEntity(player, player, false) == null, "No entity choice");
+        var glider = BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.parse("rustfabric_lifecycle:glider")).orElseThrow();
+        var mob = test.spawn(glider, new BlockPos(1, 1, 1));
+        var power = net.fabricmc.fabric.api.lookup.v1.entity.EntityApiLookup.get(
+            Identifier.parse("rustfabric_lifecycle:power"), Integer.class, Direction.class);
+        test.assertTrue(power.find(mob, Direction.NORTH) == mob.getId()
+            && power.find(mob, null) == null && power.find(player, Direction.NORTH) == null,
+            "Rust entity signal is target-specific and directional");
+        var external = net.fabricmc.fabric.api.lookup.v1.entity.EntityApiLookup.get(
+            Identifier.parse("rustfabric_events_test:power"), Integer.class, Direction.class);
+        test.assertTrue(entity.onPickItemFromEntity(player, mob, false) == null, "External provider is absent");
+        external.registerForTypes((target, side) -> side == Direction.EAST ? Integer.MAX_VALUE : null, glider);
+        test.assertTrue(entity.onPickItemFromEntity(player, mob, false) == main, "Borrowed stack via both providers");
+        mob.discard();
+        test.assertTrue(power.find(mob, Direction.NORTH) == null, "Removed mob rejects queries");
         player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         test.assertTrue(block.onPickItemFromBlock(player, pos, state, true) == ItemStack.EMPTY, "Empty stack stops");
         test.succeed();

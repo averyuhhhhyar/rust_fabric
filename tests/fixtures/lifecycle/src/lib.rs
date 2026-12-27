@@ -5,6 +5,7 @@ mod content;
 mod data;
 mod expanded;
 mod interaction;
+mod rendering;
 mod sections;
 use fabric::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering};

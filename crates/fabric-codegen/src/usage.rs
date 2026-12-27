@@ -163,6 +163,23 @@ impl Layout {
     }
 
     pub(super) fn arguments(event: &Event) -> Self {
+        // These projections send snapshots and a result holder. Raw Fabric
+        // parameter counts do not describe the native signature.
+        match event.behavior {
+            super::Behavior::PermissionRequest | super::Behavior::PrepareOffline => {
+                return Self {
+                    objects: 3,
+                    scalars: 3,
+                };
+            }
+            super::Behavior::CombinedFluids => {
+                return Self {
+                    objects: 2,
+                    scalars: 2,
+                };
+            }
+            _ => {}
+        }
         if event.behavior == super::Behavior::ChainPosition {
             // Three live arguments, a result array and four primitive lanes
             // for the presence bit and the exact coordinates.
@@ -173,11 +190,7 @@ impl Layout {
         }
         let scalars = event.args.iter().filter(|a| a.scalar()).count();
         Self {
-            objects: event.args.len() - scalars
-                + usize::from(matches!(
-                    event.behavior,
-                    super::Behavior::FirstItemStack | super::Behavior::ChainComponent
-                )),
+            objects: event.args.len() - scalars + usize::from(event.behavior.object_result()),
             scalars,
         }
     }
@@ -244,9 +257,14 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":interaction-held-v2:actor-identity:command-level:slot-u16");
     digest.update(b":server-play-v2:bounded-bytes:session-i64:optional-owner");
     digest.update(
+        b":lookups-v1:RFL1:kind8:u16-api:u16-target:slot-id-xyz-face-i32:present32+value32",
+    );
+    digest.update(
         b":attachments-v1:RFA1:u16-key:flags-bool1-persistent2-copy4:slot32:present32+value32",
     );
     digest.update(b":content-menus-v1:RFMN:u16-key:u16-title-utf8:u8-rows:int32-payload:slots-v2");
+    digest.update(b":item-fluids-v1:RFC1:full16-zero8-empty16-fluid16-droplets64");
+    digest.update(b":fluid-v1:RFB1:bit128-capacity64-mask8:face32:views-u16id-components8-amount64-capacity64:move64-policy32-insert8");
     digest.update(b":content-blocks-v1:RFB1:be-u16-ascii:u8-strength1-tool2-noCollision4-noOcclusion8-use16-entity32-tick64:light8:sound8:strength-f32x2:initial-i32");
     digest.update(b":content-items-v1:RFI1:be-u16-ascii:u8-count:i32-uses:u8-rarity-fire8-use16-tab32:tab-u16-ascii:egg64-u16-ascii:block128");
     digest.update(b":mob-attributes2:n8:key16:f64:flags8:range64x2:mod8:key16:f64:op8");
@@ -300,6 +318,24 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.data"
             | "content.item_use"
             | "content.creative"
+            | "content.item_fluids"
+            // A handler requires live container rules. In a full build retain
+            // both only after discovery links the actual subscription.
+            | "event.FluidStorage.GENERAL_COMBINED_PROVIDER"
+            | "content.fluid_read"
+            | "content.fluid_tank"
+            | "content.fluids.insert.v1"
+            | "content.fluids.extract.v1"
+            | "content.fluids"
+            | "content.fluid_access"
+            | "content.fluid_write"
+            | "content.providers"
+            | "content.block_lookup"
+            | "content.entity_lookup"
+            | "content.block_provider"
+            | "content.entity_provider"
+            | "content.lookups"
+            | "content.lookup_read"
             | "content.attachments"
             | "content.attachment_access"
             | "content.attachment_read"
@@ -513,12 +549,16 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
                         .filter(
                             |arg| e.behavior != super::Behavior::ChainPosition || arg.ty != "Vec3"
                         )
+                        .filter(|_| !e.behavior.projected_provider())
                         .filter_map(type_of)
                         .chain(match e.behavior {
+                            super::Behavior::CombinedFluids => Some("content.item_fluids".into()),
                             super::Behavior::FirstNonPass | super::Behavior::FirstNonNull =>
                                 Some("type.InteractionResult".into()),
                             super::Behavior::FirstEventResult => Some("type.EventResult".into()),
                             super::Behavior::FirstItemStack => Some("type.ItemStack".into()),
+                            super::Behavior::FirstTooltip =>
+                                Some("type.ClientTooltipComponent".into()),
                             super::Behavior::FirstTriState => Some("type.TriState".into()),
                             super::Behavior::FirstSleepingProblem =>
                                 Some("type.BedSleepingProblem".into()),
@@ -548,6 +588,40 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
             .contains_key("content.attachments.set.v1"),
         "missing attachment write"
     );
+    graph.insert("content.fluids".into(), vec![]);
+    graph.insert("content.item_fluids".into(), vec!["content.fluids".into()]);
+    graph.insert(
+        "content.fluid_tank".into(),
+        vec!["content.fluids".into(), "content.block_entity".into()],
+    );
+    graph.insert(
+        "content.fluid_access".into(),
+        vec!["content.fluids".into(), "type.Direction".into()],
+    );
+    for key in ["content.fluid_read", "content.fluid_write"] {
+        graph.insert(key.into(), vec!["content.fluid_access".into()]);
+    }
+    for key in ["content.fluids.insert.v1", "content.fluids.extract.v1"] {
+        ensure!(
+            api.private_writes.contains_key(key),
+            "missing fluid write {key}"
+        );
+        graph.insert(key.into(), vec!["content.fluid_write".into()]);
+    }
+    graph.insert("content.lookups".into(), vec!["type.Direction".into()]);
+    for endpoint in ["content.providers", "content.lookup_read"] {
+        graph.insert(endpoint.into(), vec!["content.lookups".into()]);
+    }
+    for (endpoint, kind) in [("block", "blocks"), ("entity", "mobs")] {
+        graph.insert(
+            format!("content.{endpoint}_provider"),
+            vec!["content.providers".into(), format!("content.{kind}")],
+        );
+        graph.insert(
+            format!("content.{endpoint}_lookup"),
+            vec!["content.lookup_read".into()],
+        );
+    }
     graph.insert("content.attachments".into(), vec![]);
     graph.insert(
         "content.attachment_access".into(),
@@ -860,6 +934,34 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("subset", true),
         ("content_item_use", plan.includes("content.item_use")),
         ("content_creative", plan.includes("content.creative")),
+        ("content_fluid_read", plan.includes("content.fluid_read")),
+        ("content_fluid_tank", plan.includes("content.fluid_tank")),
+        (
+            "content_fluid_insert",
+            plan.includes("content.fluids.insert.v1"),
+        ),
+        (
+            "content_fluid_extract",
+            plan.includes("content.fluids.extract.v1"),
+        ),
+        ("content_item_fluids", plan.includes("content.item_fluids")),
+        ("content_providers", plan.includes("content.providers")),
+        (
+            "content_block_lookup",
+            plan.includes("content.block_lookup"),
+        ),
+        (
+            "content_entity_lookup",
+            plan.includes("content.entity_lookup"),
+        ),
+        (
+            "content_block_provider",
+            plan.includes("content.block_provider"),
+        ),
+        (
+            "content_entity_provider",
+            plan.includes("content.entity_provider"),
+        ),
         ("content_attachments", plan.includes("content.attachments")),
         (
             "content_attachment_read",
@@ -1101,6 +1203,60 @@ mod tests {
             assert!(select(&[service, "filter.109.server.main"])?.server_revisions());
         }
         assert!(select(&["server.commands", "server.play", tick])?.server_revisions());
+        Ok(())
+    }
+
+    #[test]
+    fn rendering_fields_share_two_canonical_callbacks() -> Result<()> {
+        let all = crate::events();
+        let render: Vec<_> = all
+            .iter()
+            .filter(|e| e.module == "fabric-rendering-v1")
+            .collect();
+        assert_eq!(render.len(), 20);
+        assert_eq!(render.iter().flat_map(|e| e.owners()).count(), 22);
+        let empty = select(&["event.ServerTickEvents.END_SERVER_TICK"])?;
+        assert!(
+            !empty
+                .events
+                .iter()
+                .any(|e| e.module == "fabric-rendering-v1")
+        );
+        assert!(!empty.includes("type.ClientTooltipComponent"));
+        for event in render {
+            assert!(event.client);
+            let key = event.key();
+            let plan = select(&[&key])?;
+            let [single] = plan.events.as_slice() else {
+                panic!("unexpected callback selection")
+            };
+            assert_eq!(single.id, event.id);
+            let adapter = crate::adapter(single, plan.layout);
+            assert_eq!(adapter.matches(".register(").count(), 1);
+            assert_eq!(adapter.matches("fire(").count(), 1);
+            assert_eq!(
+                adapter.contains("isSameThread()"),
+                !event.loading_callback()
+            );
+            assert_eq!(
+                adapter.contains("Integer.MIN_VALUE"),
+                event.loading_callback()
+            );
+            assert_eq!(
+                plan.includes("type.ClientTooltipComponent"),
+                event.behavior == crate::Behavior::FirstTooltip
+            );
+            if let Some(alias) = &event.alias_owner {
+                let alternate = crate::lookup(&format!("{alias}.{}", event.name))?;
+                assert_eq!(alternate.len(), 1);
+                assert_eq!(alternate[0].key, key);
+                assert!(alternate[0].rust.contains("::LevelRenderEvents::"));
+                let mixed = select(&[&alternate[0].key, &key])?;
+                assert_eq!(mixed.adapter_events().count(), 1);
+                assert!(adapter.contains(".LevelExtractionEvents."));
+                assert!(!adapter.contains(".LevelRenderEvents."));
+            }
+        }
         Ok(())
     }
 
@@ -1758,6 +1914,22 @@ mod tests {
         assert!(keys.events.is_empty());
         assert!(!keys.includes("table.items") && !keys.includes("content.items"));
         assert!(!keys.includes("client.sections") && !keys.includes("section.read"));
+        Ok(())
+    }
+
+    #[test]
+    fn full_build_links_container_support_only_for_real_providers() -> Result<()> {
+        let key = "event.FluidStorage.GENERAL_COMBINED_PROVIDER";
+        let mut selection = Selection::new(Mode::Full, BTreeSet::from(["all".to_owned()]));
+        let plain = selection.plan()?;
+        assert!(!plain.includes(key));
+        assert!(!plain.includes("content.item_fluids"));
+        selection.calls.insert(key.to_owned());
+        let active = selection.plan()?;
+        assert!(active.includes(key));
+        assert!(active.includes("content.item_fluids"));
+        assert!(active.includes("content.fluids"));
+        assert!(!active.includes("content.fluid_tank"));
         Ok(())
     }
 

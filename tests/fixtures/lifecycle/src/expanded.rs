@@ -408,6 +408,7 @@ fn message_modifiers() {
 }
 
 pub fn client() {
+    super::rendering::install();
     message_modifiers();
     ClientCommandRegistrationCallback::EVENT.register(|dispatcher, context| {
         dispatcher.with_java(|_, _| Ok(()))?;

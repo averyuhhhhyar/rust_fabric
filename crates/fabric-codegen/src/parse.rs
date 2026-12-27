@@ -77,6 +77,10 @@ struct Source {
     tree: Tree,
 }
 
+pub(super) const MODEL_METHOD: &str = "createBlockModels";
+pub(super) const MODEL_DESCRIPTOR: &str =
+    "(Lnet/minecraft/client/renderer/block/BuiltInBlockModels$Builder;)V";
+
 impl Inspection<'_> {
     fn source(&mut self, owner: &str) -> Result<&Source> {
         // Following an inherited member can change the owner. Keep only the
@@ -241,6 +245,12 @@ impl Inspection<'_> {
         let [method] = methods.as_slice() else {
             bail!("{} must have exactly one callback method", path)
         };
+        if path == "net/fabricmc/fabric/api/client/rendering/v1/BuiltInBlockModelsCallback" {
+            ensure!(
+                *method.name == *MODEL_METHOD && method.descriptor.to_string() == MODEL_DESCRIPTOR,
+                "the model preparation SAM changed"
+            );
+        }
         let Source {
             text: src, tree, ..
         } = self.source(owner)?;
@@ -281,11 +291,20 @@ impl Inspection<'_> {
             // command source. Keep each verified parameter's public view distinct.
             let view = if matches!(
                 descriptor.as_str(),
-                "Ljava/util/List;" | "Lcom/mojang/brigadier/CommandDispatcher;"
+                "Ljava/util/List;"
+                    | "Lcom/mojang/brigadier/CommandDispatcher;"
+                    | "Lnet/minecraft/core/Holder;"
+                    | "Lnet/minecraft/core/Registry;"
             ) {
                 Some(match ty {
                     "CommandDispatcher<CommandSourceStack>" => "ServerCommandDispatcher",
                     "CommandDispatcher<FabricClientCommandSource>" => "ClientCommandDispatcher",
+                    "Holder<Enchantment>" => "EnchantmentHolder",
+                    "Holder<DimensionType>" => "DimensionHolder",
+                    "Holder<LootTable>" => "LootTableHolder",
+                    "Registry<Advancement>" => "AdvancementRegistry",
+                    "Registry<LootTable>" => "LootTableRegistry",
+                    "List<ItemStack>" => "LootDrops",
                     "List<Identifier>" => "ChannelList",
                     "List<Component>" => "TooltipLines",
                     "List<BlockTransformer.BlockTransformData>" => "BlockTransforms",
@@ -302,6 +321,52 @@ impl Inspection<'_> {
             });
         }
         Ok((method.descriptor.to_string(), signature))
+    }
+
+    fn initializer(&mut self, field: &Member) -> Result<&str> {
+        let Source {
+            text: src, tree, ..
+        } = self.source(&field.owner)?;
+        let owner = class_body(tree.root_node(), src, &field.owner)?;
+        let value = owner
+            .named_children(&mut owner.walk())
+            .filter(|n| matches!(n.kind(), "field_declaration" | "constant_declaration"))
+            .filter_map(|n| n.child_by_field_name("declarator"))
+            .find(|n| {
+                n.child_by_field_name("name")
+                    .is_some_and(|key| src[key.byte_range()] == field.name)
+            })
+            .and_then(|n| n.child_by_field_name("value"))
+            .context("no Fabric event initializer")?;
+        Ok(&src[value.byte_range()])
+    }
+
+    /// A source alias must reference its canonical field directly and use
+    /// the exact same nested SAM type. Independent events need separate IDs.
+    pub fn check_alias(&mut self, alias: &Member, target: &Member) -> Result<()> {
+        let family = target
+            .owner
+            .rsplit('/')
+            .next()
+            .context("missing canonical owner")?;
+        let nested = target
+            .java_type
+            .strip_prefix("Event<")
+            .and_then(|s| s.strip_suffix('>'))
+            .context("invalid alias target")?;
+        ensure!(
+            alias.owner != target.owner
+                && alias.owner.rsplit_once('/').map(|(path, _)| path)
+                    == target.owner.rsplit_once('/').map(|(path, _)| path)
+                && alias.descriptor == target.descriptor
+                && alias.name == target.name
+                && alias.java_type == format!("Event<{family}.{nested}>")
+                && self.initializer(alias)? == format!("{family}.{}", target.name),
+            "not an exact event alias: {}.{}",
+            alias.owner,
+            alias.name
+        );
+        Ok(())
     }
 
     pub fn check_event(&mut self, field: &Member, game: &mut Jars) -> Result<Callback> {
@@ -333,21 +398,7 @@ impl Inspection<'_> {
         } else {
             self.callback_signature(&path, &field.owner)?
         };
-        let Source {
-            text: src, tree, ..
-        } = self.source(&field.owner)?;
-        let owner = class_body(tree.root_node(), src, &field.owner)?;
-        let value = owner
-            .named_children(&mut owner.walk())
-            .filter(|n| matches!(n.kind(), "field_declaration" | "constant_declaration"))
-            .filter_map(|n| n.child_by_field_name("declarator"))
-            .find(|n| {
-                n.child_by_field_name("name")
-                    .is_some_and(|key| src[key.byte_range()] == field.name)
-            })
-            .and_then(|n| n.child_by_field_name("value"))
-            .context("no Fabric event initializer")?;
-        let init = &src[value.byte_range()];
+        let init = self.initializer(field)?;
         if decorator {
             ensure!(
                 init.contains("EventFactory.createWithPhases(ChatDecorator.class")
@@ -365,6 +416,38 @@ impl Inspection<'_> {
             });
         }
         let behavior = match descriptor.rsplit(')').next().unwrap() {
+            "Ljava/lang/Object;"
+                if field.owner == "net/fabricmc/fabric/api/permission/v1/PermissionEvents"
+                    && field.name == "ON_REQUEST"
+                    && descriptor
+                        == "(Lnet/fabricmc/fabric/api/permission/v1/PermissionContext;Lnet/fabricmc/fabric/api/permission/v1/PermissionNode;)Ljava/lang/Object;"
+                    && init.contains("callback.handlePermissionRequest(context, permission)")
+                    && init.contains("if (out != null)")
+                    && init.contains("return out;") =>
+            {
+                Behavior::PermissionRequest
+            }
+            "Ljava/util/concurrent/CompletableFuture;"
+                if field.owner == "net/fabricmc/fabric/api/permission/v1/PermissionEvents"
+                    && field.name == "PREPARE_OFFLINE_PLAYER"
+                    && descriptor
+                        == "(Lnet/fabricmc/fabric/api/permission/v1/PermissionContext;Lnet/minecraft/server/MinecraftServer;)Ljava/util/concurrent/CompletableFuture;"
+                    && init
+                        .contains("list.add(callback.prepareOfflinePlayer(context, server))")
+                    && init.contains("CompletableFuture.allOf(")
+                    && init.contains("consumer.accept(mutableContext)") =>
+            {
+                Behavior::PrepareOffline
+            }
+            "Lnet/fabricmc/fabric/api/transfer/v1/storage/Storage;"
+                if field.owner == "net/fabricmc/fabric/api/transfer/v1/fluid/FluidStorage"
+                    && field.name == "GENERAL_COMBINED_PROVIDER"
+                    && descriptor
+                        == "(Lnet/fabricmc/fabric/api/transfer/v1/context/ContainerItemContext;)Lnet/fabricmc/fabric/api/transfer/v1/storage/Storage;"
+                    && init.contains("CombinedProvidersImpl.createEvent(false)") =>
+            {
+                Behavior::CombinedFluids
+            }
             "V" => Behavior::Notify,
             "Z" if init.contains("ALL_TRUE") => Behavior::AllTrue,
             "Z" if init.contains("STOP_ON_FALSE") => Behavior::StopOnFalse,
@@ -376,6 +459,29 @@ impl Inspection<'_> {
             }
             "Lnet/minecraft/world/InteractionResult;" if init.contains("FIRST_NON_NULL") => {
                 Behavior::FirstNonNull
+            }
+            "Lnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipComponent;"
+                if init.contains("FIRST_NON_NULL")
+                    && signature.len() == 1
+                    && !signature[0].nullable
+                    && signature[0].descriptor
+                        == "Lnet/minecraft/world/inventory/tooltip/TooltipComponent;" =>
+            {
+                Behavior::FirstTooltip
+            }
+            "Lnet/minecraft/advancements/Advancement;"
+                if init.contains("Behavior.FIRST_NON_NULL")
+                    && descriptor
+                        == "(Lnet/minecraft/resources/Identifier;Lnet/minecraft/advancements/Advancement;Lnet/fabricmc/fabric/api/advancement/v1/AdvancementSource;Lnet/minecraft/core/HolderLookup$Provider;)Lnet/minecraft/advancements/Advancement;" =>
+            {
+                Behavior::FirstAdvancement
+            }
+            "Lnet/minecraft/world/level/storage/loot/LootTable;"
+                if init.contains("Behavior.FIRST_NON_NULL")
+                    && descriptor
+                        == "(Lnet/minecraft/resources/ResourceKey;Lnet/minecraft/world/level/storage/loot/LootTable;Lnet/fabricmc/fabric/api/loot/v3/LootTableSource;Lnet/minecraft/core/HolderLookup$Provider;)Lnet/minecraft/world/level/storage/loot/LootTable;" =>
+            {
+                Behavior::FirstLootTable
             }
             "Lnet/minecraft/world/item/ItemStack;" if init.contains("FIRST_NON_NULL") => {
                 Behavior::FirstItemStack
@@ -542,16 +648,27 @@ fn declarations(tree: &Tree, src: &str, class: &str, names: &[String]) -> Result
         let typ = node
             .child_by_field_name("type")
             .context("no declaration type")?;
-        // An unbounded method type variable (e.g. AttachmentTarget's A)
-        // erases to Object. Never infer erasure from a single-letter name
-        // alone, or conflate variables with explicit bounds.
+        // Method variables can shadow class variables. Erase only explicitly
+        // unbounded parameters, never a literal class named T or a bounded T.
         let erase = |ty: &str| {
-            if let Some(params) = node.child_by_field_name("type_parameters")
-                && params
-                    .named_children(&mut params.walk())
-                    .any(|param| param.kind() == "type_parameter" && text(param) == ty)
-            {
-                return "java.lang.Object".to_owned();
+            for scope in [Some(node), body.parent()].into_iter().flatten() {
+                let Some(params) = scope.child_by_field_name("type_parameters") else {
+                    continue;
+                };
+                for param in params.named_children(&mut params.walk()) {
+                    if param.kind() != "type_parameter" {
+                        continue;
+                    }
+                    if text(param) == ty {
+                        return "java.lang.Object".to_owned();
+                    }
+                    if param
+                        .named_children(&mut param.walk())
+                        .any(|part| part.kind() == "type_identifier" && text(part) == ty)
+                    {
+                        return ty.to_owned();
+                    }
+                }
             }
             ty.to_owned()
         };
@@ -618,6 +735,20 @@ mod tests {
             assert_eq!(method.parameters, ["A"]);
             assert_eq!(method.java_type, "A");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn class_variables_erase_unless_a_bounded_method_variable_shadows_them() -> Result<()> {
+        let mut parser = Parser::new();
+        parser.set_language(&tree_sitter_java::LANGUAGE.into())?;
+        let source = "interface Storage<T> { long insert(T resource, long amount); <T extends Number> T map(T resource); }";
+        let tree = parser.parse(source, None).unwrap();
+        let entries = declarations(&tree, source, "Storage", &["insert".into(), "map".into()])?;
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].parameters, ["java.lang.Object", "long"]);
+        assert_eq!(entries[1].parameters, ["T"]);
+        assert_eq!(entries[1].java_type, "T");
         Ok(())
     }
 

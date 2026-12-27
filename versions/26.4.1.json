@@ -1,5 +1,17 @@
 {
   "private_writes": {
+    "content.fluids.insert.v1": {
+      "module": "fabric-transfer-api-v1",
+      "java": "net.fabricmc.fabric.api.transfer.v1.storage.Storage",
+      "member": "insert",
+      "descriptor": "(Ljava/lang/Object;JLnet/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext;)J"
+    },
+    "content.fluids.extract.v1": {
+      "module": "fabric-transfer-api-v1",
+      "java": "net.fabricmc.fabric.api.transfer.v1.storage.Storage",
+      "member": "extract",
+      "descriptor": "(Ljava/lang/Object;JLnet/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext;)J"
+    },
     "content.attachments.set.v1": {
       "module": "fabric-data-attachment-api-v1",
       "java": "net.fabricmc.fabric.api.attachment.v1.AttachmentTarget",
@@ -902,7 +914,11 @@
       ]
     },
     "ResourceKey": {
-      "java": "net.minecraft.resources.ResourceKey"
+      "java": "net.minecraft.resources.ResourceKey",
+      "members": [
+        "identifier",
+        "registry"
+      ]
     },
     "HolderProvider": {
       "java": "net.minecraft.core.HolderGetter$Provider"
@@ -987,6 +1003,243 @@
     "CreativeTabVisibility": {
       "java": "net.minecraft.world.item.CreativeModeTab$TabVisibility",
       "by_value": true
+    },
+    "BlockModelBuilder": {
+      "java": "net.minecraft.client.renderer.block.BuiltInBlockModels$Builder"
+    },
+    "TooltipComponent": {
+      "java": "net.minecraft.world.inventory.tooltip.TooltipComponent"
+    },
+    "ClientTooltipComponent": {
+      "java": "net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent",
+      "members": [
+        "getHeight",
+        "getWidth",
+        "showTooltipWithItemInHand"
+      ]
+    },
+    "GuiGraphicsExtractor": {
+      "java": "net.minecraft.client.gui.GuiGraphicsExtractor",
+      "members": [
+        "guiWidth",
+        "guiHeight"
+      ]
+    },
+    "Font": {
+      "java": "net.minecraft.client.gui.Font",
+      "members": [
+        "lineHeight"
+      ]
+    },
+    "AvatarRenderState": {
+      "java": "net.minecraft.client.renderer.entity.state.AvatarRenderState",
+      "members": [
+        "isSpectator",
+        "showCape",
+        "capeFlap"
+      ]
+    },
+    "EntityType": {
+      "java": "net.minecraft.world.entity.EntityType"
+    },
+    "LivingEntityRenderer": {
+      "java": "net.minecraft.client.renderer.entity.LivingEntityRenderer"
+    },
+    "RenderLayerRegistration": {
+      "java": "net.fabricmc.fabric.api.client.rendering.v1.LivingEntityRenderLayerRegistrationCallback$RegistrationHelper",
+      "module": "fabric-rendering-v1"
+    },
+    "EntityRendererContext": {
+      "java": "net.minecraft.client.renderer.entity.EntityRendererProvider$Context"
+    },
+    "HitResult": {
+      "java": "net.minecraft.world.phys.HitResult",
+      "members": [
+        "getType",
+        "getLocation"
+      ]
+    },
+    "BlockOutlineRenderState": {
+      "java": "net.minecraft.client.renderer.state.level.BlockOutlineRenderState"
+    },
+    "LevelRenderState": {
+      "java": "net.minecraft.client.renderer.state.level.LevelRenderState",
+      "members": [
+        "gameTime",
+        "cloudColor"
+      ]
+    },
+    "Camera": {
+      "java": "net.minecraft.client.Camera",
+      "members": [
+        "position",
+        "blockPosition",
+        "xRot",
+        "yRot"
+      ]
+    },
+    "DeltaTracker": {
+      "java": "net.minecraft.client.DeltaTracker",
+      "members": [
+        "getGameTimeDeltaTicks",
+        "getGameTimeDeltaPartialTick",
+        "getRealtimeDeltaTicks"
+      ]
+    },
+    "LevelExtractionContext": {
+      "java": "net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext",
+      "module": "fabric-rendering-v1",
+      "members": [
+        "levelState",
+        "level",
+        "camera",
+        "deltaTracker"
+      ]
+    },
+    "LevelSubmitContext": {
+      "java": "net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext",
+      "module": "fabric-rendering-v1",
+      "members": [
+        "levelState"
+      ]
+    },
+    "LevelTerrainRenderContext": {
+      "java": "net.fabricmc.fabric.api.client.rendering.v1.level.LevelTerrainRenderContext",
+      "module": "fabric-rendering-v1",
+      "members": [
+        "levelState"
+      ]
+    },
+    "LevelRenderPassRenderContext": {
+      "java": "net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderPassRenderContext",
+      "module": "fabric-rendering-v1",
+      "members": [
+        "levelState"
+      ]
+    },
+    "LevelTranslucentRenderContext": {
+      "java": "net.fabricmc.fabric.api.client.rendering.v1.level.LevelTranslucentRenderContext",
+      "module": "fabric-rendering-v1",
+      "members": [
+        "levelState"
+      ]
+    },
+    "Identifier": {
+      "java": "net.minecraft.resources.Identifier",
+      "members": [
+        "getNamespace",
+        "getPath",
+        "toString"
+      ]
+    },
+    "Advancement": {
+      "java": "net.minecraft.advancements.Advancement",
+      "members": [
+        "isRoot"
+      ]
+    },
+    "AdvancementBuilder": {
+      "java": "net.minecraft.advancements.Advancement$Builder",
+      "writes": [
+        "parent",
+        "sendsTelemetryEvent"
+      ]
+    },
+    "AdvancementHolder": {
+      "java": "net.minecraft.advancements.AdvancementHolder"
+    },
+    "AdvancementSource": {
+      "java": "net.fabricmc.fabric.api.advancement.v1.AdvancementSource",
+      "module": "fabric-advancement-api-v1",
+      "by_value": true
+    },
+    "AdvancementRegistry": {
+      "java": "net.minecraft.core.Registry"
+    },
+    "LookupProvider": {
+      "java": "net.minecraft.core.HolderLookup$Provider"
+    },
+    "ResourceManager": {
+      "java": "net.minecraft.server.packs.resources.ResourceManager"
+    },
+    "FluidState": {
+      "java": "net.minecraft.world.level.material.FluidState",
+      "members": [
+        "isEmpty",
+        "isSource",
+        "isFalling",
+        "getAmount",
+        "getOwnHeight",
+        "isFull"
+      ]
+    },
+    "LevelAccessor": {
+      "java": "net.minecraft.world.level.LevelAccessor"
+    },
+    "SynchronizedRecipes": {
+      "java": "net.fabricmc.fabric.api.recipe.v1.sync.SynchronizedRecipes",
+      "module": "fabric-recipe-api-v1"
+    },
+    "DimensionHolder": {
+      "java": "net.minecraft.core.Holder"
+    },
+    "EnvironmentAttributes": {
+      "java": "net.minecraft.world.attribute.EnvironmentAttributeMap$Builder",
+      "writes": [
+        "putAll"
+      ]
+    },
+    "EnvironmentAttributeMap": {
+      "java": "net.minecraft.world.attribute.EnvironmentAttributeMap"
+    },
+    "DynamicRegistryView": {
+      "java": "net.fabricmc.fabric.api.event.registry.DynamicRegistryView",
+      "module": "fabric-registry-sync-v0",
+      "members": [
+        "asRegistryAccess"
+      ]
+    },
+    "LootTable": {
+      "java": "net.minecraft.world.level.storage.loot.LootTable"
+    },
+    "LootTableBuilder": {
+      "java": "net.minecraft.world.level.storage.loot.LootTable$Builder",
+      "writes": [
+        "setRandomSequence"
+      ]
+    },
+    "LootTableSource": {
+      "java": "net.fabricmc.fabric.api.loot.v3.LootTableSource",
+      "module": "fabric-loot-api-v3",
+      "by_value": true
+    },
+    "LootTableRegistry": {
+      "java": "net.minecraft.core.Registry"
+    },
+    "LootTableHolder": {
+      "java": "net.minecraft.core.Holder"
+    },
+    "LootContext": {
+      "java": "net.minecraft.world.level.storage.loot.LootContext",
+      "members": [
+        "getLuck"
+      ]
+    },
+    "LootDrops": {
+      "java": "java.util.List",
+      "callback_only": true
+    },
+    "PermissionContext": {
+      "java": "net.fabricmc.fabric.api.permission.v1.PermissionContext",
+      "module": "fabric-permission-api-v1"
+    },
+    "PermissionNode": {
+      "java": "net.fabricmc.fabric.api.permission.v1.PermissionNode",
+      "module": "fabric-permission-api-v1"
+    },
+    "ContainerItemContext": {
+      "java": "net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext",
+      "module": "fabric-transfer-api-v1"
     }
   },
   "events": [
@@ -1567,6 +1820,173 @@
       "owner": "net.fabricmc.fabric.api.message.v1.ServerMessageDecoratorEvent",
       "names": [
         "EVENT"
+      ]
+    },
+    {
+      "module": "fabric-rendering-v1",
+      "owner": "net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents",
+      "names": [
+        "AFTER_BLOCK_OUTLINE_EXTRACTION",
+        "END_EXTRACTION"
+      ],
+      "ordered": true,
+      "alias_owner": "net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents"
+    },
+    {
+      "module": "fabric-rendering-v1",
+      "owner": "net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents",
+      "names": [
+        "BEFORE_BLOCK_OUTLINE"
+      ]
+    },
+    {
+      "module": "fabric-rendering-v1",
+      "owner": "net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents",
+      "names": [
+        "BEFORE_GIZMOS",
+        "COLLECT_SUBMITS",
+        "BEFORE_RENDER_PASS",
+        "START_MAIN",
+        "AFTER_OPAQUE_TERRAIN",
+        "AFTER_SOLID_FEATURES",
+        "AFTER_TRANSLUCENT_FEATURES",
+        "BEFORE_TRANSLUCENT_TERRAIN",
+        "AFTER_TRANSLUCENT_TERRAIN",
+        "END_MAIN",
+        "AFTER_RENDER_PASS"
+      ],
+      "ordered": true
+    },
+    {
+      "module": "fabric-rendering-v1",
+      "owner": "net.fabricmc.fabric.api.client.rendering.v1.LivingEntityFeatureRenderEvents",
+      "names": [
+        "ALLOW_CAPE_RENDER"
+      ]
+    },
+    {
+      "module": "fabric-rendering-v1",
+      "owner": "net.fabricmc.fabric.api.client.rendering.v1.BuiltInBlockModelsCallback",
+      "names": [
+        "EVENT"
+      ],
+      "ordered": true
+    },
+    {
+      "module": "fabric-rendering-v1",
+      "owner": "net.fabricmc.fabric.api.client.rendering.v1.ClientTooltipComponentCallback",
+      "names": [
+        "EVENT"
+      ]
+    },
+    {
+      "module": "fabric-rendering-v1",
+      "owner": "net.fabricmc.fabric.api.client.rendering.v1.ExtractItemDecorationsCallback",
+      "names": [
+        "EVENT"
+      ],
+      "ordered": true
+    },
+    {
+      "module": "fabric-rendering-v1",
+      "owner": "net.fabricmc.fabric.api.client.rendering.v1.InvalidateRenderStateCallback",
+      "names": [
+        "EVENT"
+      ],
+      "ordered": true
+    },
+    {
+      "module": "fabric-rendering-v1",
+      "owner": "net.fabricmc.fabric.api.client.rendering.v1.LivingEntityRenderLayerRegistrationCallback",
+      "names": [
+        "EVENT"
+      ],
+      "ordered": true
+    },
+    {
+      "module": "fabric-advancement-api-v1",
+      "owner": "net.fabricmc.fabric.api.advancement.v1.AdvancementEvents",
+      "names": [
+        "ALL_LOADED",
+        "MODIFY"
+      ],
+      "ordered": true
+    },
+    {
+      "module": "fabric-advancement-api-v1",
+      "owner": "net.fabricmc.fabric.api.advancement.v1.AdvancementEvents",
+      "names": [
+        "REPLACE"
+      ]
+    },
+    {
+      "module": "fabric-block-api-v1",
+      "owner": "net.fabricmc.fabric.api.block.v1.FluidFlowEvents",
+      "names": [
+        "ALLOW"
+      ]
+    },
+    {
+      "module": "fabric-particles-v1",
+      "owner": "net.fabricmc.fabric.api.client.particle.v1.ParticleRenderEvents",
+      "names": [
+        "ALLOW_TERRAIN_PARTICLE_TINT"
+      ]
+    },
+    {
+      "module": "fabric-recipe-api-v1",
+      "owner": "net.fabricmc.fabric.api.client.recipe.v1.sync.ClientRecipeSynchronizedEvent",
+      "names": [
+        "EVENT"
+      ],
+      "ordered": true
+    },
+    {
+      "module": "fabric-dimensions-v1",
+      "owner": "net.fabricmc.fabric.api.dimension.v1.DimensionEvents",
+      "names": [
+        "MODIFY_ATTRIBUTES"
+      ],
+      "ordered": true
+    },
+    {
+      "module": "fabric-registry-sync-v0",
+      "owner": "net.fabricmc.fabric.api.event.registry.DynamicRegistrySetupCallback",
+      "names": [
+        "EVENT"
+      ],
+      "ordered": true
+    },
+    {
+      "module": "fabric-loot-api-v3",
+      "owner": "net.fabricmc.fabric.api.loot.v3.LootTableEvents",
+      "names": [
+        "ALL_LOADED",
+        "MODIFY",
+        "MODIFY_DROPS"
+      ],
+      "ordered": true
+    },
+    {
+      "module": "fabric-loot-api-v3",
+      "owner": "net.fabricmc.fabric.api.loot.v3.LootTableEvents",
+      "names": [
+        "REPLACE"
+      ]
+    },
+    {
+      "module": "fabric-permission-api-v1",
+      "owner": "net.fabricmc.fabric.api.permission.v1.PermissionEvents",
+      "names": [
+        "ON_REQUEST",
+        "PREPARE_OFFLINE_PLAYER"
+      ]
+    },
+    {
+      "module": "fabric-transfer-api-v1",
+      "owner": "net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage",
+      "names": [
+        "GENERAL_COMBINED_PROVIDER"
       ]
     }
   ]

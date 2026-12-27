@@ -6,6 +6,10 @@ import java.util.ArrayList;
 import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
 import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTabOutput;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage;
+import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
+import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.BlockItem;
@@ -74,7 +78,44 @@ public final class ContentTest {
         player.setHealth(player.getMaxHealth());
         test.assertTrue(state.useWithoutItem(level, player, use) == InteractionResult.FAIL,
             "Rust can reject the default action");
+        var power = net.fabricmc.fabric.api.lookup.v1.block.BlockApiLookup.get(
+            Identifier.parse("rustfabric_lifecycle:power"), Integer.class, Direction.class);
+        var at = target.above();
+        test.assertTrue(power.find(level, at, null) == Integer.MIN_VALUE
+            && power.find(level, at, Direction.DOWN) == null
+            && power.find(level, at, Direction.UP) == at.getY(), "Java sees the sided Rust block provider");
+        var external = net.fabricmc.fabric.api.lookup.v1.block.BlockApiLookup.get(
+            Identifier.parse("rustfabric_events_test:power"), Integer.class, Direction.class);
+        var signal = new java.util.concurrent.atomic.AtomicInteger(Integer.MIN_VALUE);
+        external.registerForBlocks((world, pos, current, instance, side) ->
+            side == null ? signal.get() : null, block);
+        test.assertTrue(state.useWithoutItem(level, player, use) == InteractionResult.CONSUME,
+            "Rust sees the other mod's provider even after an earlier miss");
+        signal.set(Integer.MAX_VALUE);
+        test.assertTrue(state.useWithoutItem(level, player, use) == InteractionResult.SUCCESS_SERVER,
+            "Rust fluid simulation and exact rollback followed by accepted partial insertion");
+        var tank = FluidStorage.SIDED.find(level, at, Direction.UP);
+        test.assertTrue(tank != null && FluidStorage.SIDED.find(level, at, Direction.DOWN) == null,
+            "Fabric consumer sees only exposed faces");
+        var water = FluidVariant.of(Fluids.WATER);
+        try (var outer = Transaction.openOuter()) {
+            test.assertTrue(tank.insert(FluidVariant.of(Fluids.LAVA), 1, outer) == 0, "Tank cannot mix fluids");
+            try (var nested = outer.openNested()) {
+                test.assertTrue(tank.extract(water, 80999, nested) == 80999, "Fabric reads Rust-filled tank");
+                nested.commit();
+            }
+        }
+        var registries = level.registryAccess();
+        var saved = level.getBlockEntity(at).saveWithFullMetadata(registries);
+        var reloaded = BlockEntity.loadStatic(at, state, saved, registries);
+        test.assertTrue(reloaded != null && reloaded.saveWithFullMetadata(registries)
+            .getCompound("RustFabricTank").orElseThrow().getLong("amount").orElseThrow() == 80999,
+            "Outer rollback restores contents and saved tank survives reload");
         test.setBlock(support.above(), Blocks.AIR);
+        try (var tx = Transaction.openOuter()) {
+            test.assertTrue(tank.extract(water, 1, tx) == 0, "Removed tanks cannot be drained");
+        }
+        test.assertTrue(power.find(level, at, null) == null, "No stale block after replacement");
         player.setHealth(7);
         test.assertTrue(state.useWithoutItem(level, player, use) == InteractionResult.FAIL
             && player.getHealth() == 7, "Stale action rejected after removal");
@@ -126,8 +167,46 @@ public final class ContentTest {
         });
     }
 
+    private static void checkContainers(GameTestHelper test) {
+        var player = test.makeMockServerPlayer(GameType.SURVIVAL);
+        var plain = item("plain");
+        var water = FluidVariant.of(Fluids.WATER);
+        var hand = InteractionHand.MAIN_HAND;
+        player.setItemInHand(hand, plain.getDefaultInstance());
+        var context = net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext.ofPlayerHand(player, hand);
+        var empty = context.find(FluidStorage.ITEM);
+        test.assertTrue(empty != null, "Other mod can discover Rust item providers");
+        var capacities = new ArrayList<Long>();
+        for (var view : empty) capacities.add(view.getCapacity());
+        test.assertTrue(capacities.equals(java.util.List.of(81000L, 27000L, 81000L)),
+            "Skip absent listener, preserve duplicates and declaration order");
+        try (var tx = Transaction.openOuter()) {
+            test.assertTrue(empty.insert(water, 26999, tx) == 0 && empty.insert(water, 27000, tx) == 27000
+                && context.getItemVariant().isOf(item("beacon_brick")), "Smaller rule and exact quantity");
+        }
+        test.assertTrue(context.getItemVariant().isOf(plain), "Aborted item fill leaves input unchanged");
+        try (var tx = Transaction.openOuter()) {
+            test.assertTrue(empty.insert(water, 162000, tx) == 81000, "First result wins without duplicating input");
+            tx.commit();
+        }
+        test.assertTrue(context.getItemVariant().isOf(item("gem")), "Container conversion committed");
+        var filled = context.find(FluidStorage.ITEM);
+        try (var tx = Transaction.openOuter()) {
+            test.assertTrue(empty.insert(water, 81000, tx) == 0 && filled.extract(water, 80999, tx) == 0
+                && filled.extract(water, 162000, tx) == 81000, "Recheck the live container before exchanges");
+            tx.commit();
+        }
+        test.assertTrue(player.getItemInHand(hand).is(plain) && player.getItemInHand(hand).getCount() == 1,
+            "Draining returns the original empty item");
+        var named = plain.getDefaultInstance();
+        named.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("retain"));
+        player.setItemInHand(hand, named);
+        test.assertTrue(context.find(FluidStorage.ITEM) == null, "Unrecognized component data must be preserved");
+    }
+
     @GameTest
     public void declaredItems(GameTestHelper test) {
+        checkContainers(test);
         var plain = item("plain");
         test.assertTrue(plain.getDescriptionId().equals("item.rustfabric_lifecycle.plain"), "Item key");
         test.assertTrue(plain.getDefaultMaxStackSize() == 64, "Default stack size");

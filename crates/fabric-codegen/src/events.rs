@@ -12,6 +12,7 @@ use std::{
     fmt::Write,
 };
 
+mod providers;
 mod snapshot;
 
 pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<TokenStream> {
@@ -27,8 +28,21 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
     let mut roots = BTreeSet::new();
     // A text chain uses a private UTF-16 result slot in place of the ordinary
     // String argument. Its decoder must never convert malformed text to UTF-8.
+    let mut permission_ids = Vec::new();
+    let mut offline = Vec::new();
+    let mut fluid_id = quote!(None);
     let mut text_ids = Vec::new();
     for e in events {
+        if e.behavior.projected_provider() {
+            if e.behavior == Behavior::CombinedFluids {
+                let id = e.id;
+                fluid_id = quote!(Some(#id));
+            } else {
+                permission_ids.push(e.id);
+                offline.push(e.behavior == Behavior::PrepareOffline);
+            }
+            continue;
+        }
         if e.behavior == Behavior::ChainText {
             text_ids.push(e.id);
             continue;
@@ -68,10 +82,7 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
                 slots[#index]=#value;
             });
         }
-        if matches!(
-            e.behavior,
-            Behavior::FirstItemStack | Behavior::ChainComponent
-        ) {
+        if e.behavior.object_result() {
             // The extra object follows the last input in the compact wire.
             // Reserve the last Rust slot independently of callback arity.
             decode.push(quote! {
@@ -83,7 +94,7 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
         let id = e.id;
         let client = e.client;
         let policy = match e.behavior {
-            Behavior::FirstItemStack => format_ident!("FirstNonNull"),
+            behavior if behavior.first_object() => format_ident!("FirstNonNull"),
             other => format_ident!("{other:?}"),
         };
         let read = (!available.is_empty()).then(|| {
@@ -96,10 +107,11 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
     let decode = if cases.is_empty() {
         quote! {let _=(frame,id,inputs,scalars);std::hint::black_box(Err(jni::errors::Error::WrongObjectType))}
     } else {
-        let setup = if events
-            .iter()
-            .any(|e| e.behavior != Behavior::ChainText && e.args.iter().any(|a| !a.scalar()))
-        {
+        let setup = if events.iter().any(|e| {
+            !e.behavior.projected_provider()
+                && e.behavior != Behavior::ChainText
+                && e.args.iter().any(|a| !a.scalar())
+        }) {
             quote! {let mut inputs=inputs.into_iter();let mut slots=std::array::from_fn(|_|Stored::Empty);}
         } else {
             quote! {let _=(frame,inputs);let slots=std::array::from_fn(|_|Stored::Empty);}
@@ -115,9 +127,9 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
             Self::#ty(_)=>threaded::Root::Object(|proxy|Stored::#ty(View::remote(proxy))),
         )
     });
-    let network_ids: Vec<_> = events
+    let unconfined_ids: Vec<_> = events
         .iter()
-        .filter(|e| e.network_delivery())
+        .filter(|e| e.network_delivery() || e.loading_callback())
         .map(|e| e.id)
         .collect();
     let object_chains = events.iter().any(|e| {
@@ -139,25 +151,41 @@ pub fn roots(events: &[Event], filters: &crate::filters::Groups) -> Result<Token
             }
         )
     };
-    let has_network = !network_ids.is_empty();
-    let network = if network_ids.is_empty() {
+    let loading = events.iter().find(|event| event.loading_callback()).map_or(
         quote!(
-            pub const fn network_delivery(_: i32) -> bool {
+            pub const fn resource_preparation(_: i32) -> bool {
+                false
+            }
+        ),
+        |event| {
+            let id = event.id;
+            quote!(pub const fn resource_preparation(event:i32)->bool {event==#id})
+        },
+    );
+    let off_owner = !unconfined_ids.is_empty();
+    let unrestricted_delivery = if unconfined_ids.is_empty() {
+        quote!(
+            pub const fn unconfined_delivery(_: i32) -> bool {
                 false
             }
         )
     } else {
         quote!(
-            pub const fn network_delivery(id: i32) -> bool {
-                matches!(id, #(#network_ids)|*)
+            pub const fn unconfined_delivery(id: i32) -> bool {
+                matches!(id, #(#unconfined_ids)|*)
             }
         )
     };
     Ok(quote! {
         pub const OBJECT_CHAINS: bool = #object_chains;
-        pub const NETWORK_EVENTS: bool = #has_network;
-        #network
+        pub const UNCONFINED_EVENTS: bool = #off_owner;
+        #loading
+        #unrestricted_delivery
         #text_chain
+        pub const FLUID_PROVIDER: Option<i32> = #fluid_id;
+        pub const fn permission_kind(id:i32) -> Option<bool> {
+            match id {#(#permission_ids=>Some(#offline),)* _=>None}
+        }
         #samples
         impl<'frame,'local> Arguments<'frame,'local> {
             pub fn decode(frame:Frame<'frame,'local>,id:i32,inputs:[JObject<'local>;6],scalars:[i64;4])->Result<(Self,bool,Policy)>{
@@ -236,9 +264,21 @@ pub fn api(events: &[Event]) -> Result<String> {
             let network = event.network_delivery();
             // INIT and DISCONNECT can have the same parameters. Reuse a
             // signature only if register_local has the same capture bounds.
-            let shared = !client || network;
+            let shared = !client || network || event.loading_callback();
             let key = format!("{shape:?}:{:?}:{shared}", event.behavior);
             let ty = kinds.entry(key).or_insert_with(|| {
+                let projected = match event.behavior {
+                    Behavior::PermissionRequest => Some(("permissions","PermissionChecks")),
+                    Behavior::PrepareOffline => Some(("permissions","OfflinePlayers")),
+                    Behavior::CombinedFluids => Some(("offers","FluidProviders")),
+                    _ => None,
+                };
+                if let Some((module,ty)) = projected {
+                    let module = format_ident!("{module}");
+                    let ty = format_ident!("{ty}");
+                    defs.push(quote!(pub use super::#module::#ty;));
+                    return ty;
+                }
                 if event.behavior == Behavior::ChainText {
                     defs.push(quote!(pub use super::text::MessageModifier;));
                     return format_ident!("MessageModifier");
@@ -285,7 +325,10 @@ pub fn api(events: &[Event]) -> Result<String> {
                     Behavior::FirstNonPass => quote!([InteractionResult]),
                     Behavior::FirstNonNull => quote!([Option<InteractionResult>]),
                     Behavior::FirstEventResult => quote!([EventResult]),
+                    Behavior::FirstTooltip => quote!([Option<crate::client::Tooltip<'frame,'local>>]),
                     Behavior::FirstItemStack => quote!([Option<fabric_bindings::ItemStack<'frame,'local>>]),
+                    Behavior::FirstAdvancement => quote!([Option<fabric_bindings::Advancement<'frame,'local>>]),
+                    Behavior::FirstLootTable => quote!([Option<fabric_bindings::LootTable<'frame,'local>>]),
                     Behavior::FirstSleepingProblem => quote!([Option<BedSleepingProblem>]),
                     Behavior::ChainDirection => quote!([Option<fabric_bindings::Direction>]),
                     _ => quote!([bool]),
@@ -306,6 +349,12 @@ pub fn api(events: &[Event]) -> Result<String> {
                 .map(|arg| format!("`{}`", arg.name))
                 .collect::<Vec<_>>()
                 .join(", ");
+            let parameters = match event.behavior {
+                Behavior::PermissionRequest => "`subject` and `permission`".into(),
+                Behavior::PrepareOffline => "`subject`".into(),
+                Behavior::CombinedFluids => "`item`".into(),
+                _ => parameters,
+            };
             let mut doc = format!(
                 "{}.{} from {}. Callback arguments are {parameters}. Policy is `{:?}`.",
                 event.owner, event.name, event.module, event.behavior
@@ -319,6 +368,21 @@ pub fn api(events: &[Event]) -> Result<String> {
             }
             if network {
                 doc.push_str(" Fabric can call this on Netty. Local listeners require `Send + Sync`. Live Java access returns an error off the game thread.");
+            }
+            if event.loading_callback() {
+                doc.push_str(" Runs synchronously on the resource preparation worker. Use Send Rust state only. Access to Java objects is disabled.");
+            } else if event.module == "fabric-rendering-v1" {
+                doc.push_str(" Synchronous, on the Minecraft client thread only.");
+            }
+            if let Some(alias) = &event.alias_owner {
+                let alternate = format_ident!("{}", alias.rsplit('.').next().unwrap());
+                let docs = format!(
+                    "Alias of [`{family}::{name}`]. Both fields share one ordered listener list."
+                );
+                families.entry(alternate).or_default().push(quote! {
+                    #[doc=#docs]
+                    pub const #name:#ty=#family::#name;
+                });
             }
             let definition = if matches!(event.family(), "ClientTickEvents" | "ServerTickEvents") {
                 defs.push(quote! {
@@ -557,6 +621,9 @@ fn decision(call: &str, class: &str, names: &[&str], nullable: bool) -> String {
 }
 
 fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
+    if event.behavior.projected_provider() {
+        return providers::render(event, layout);
+    }
     let mut sources = vec![];
     let mut scalars = vec![];
     let mut params = vec![];
@@ -599,7 +666,7 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
     if matches!(route, Route::Join { token_only: true }) {
         sources.clear();
     }
-    if event.behavior == Behavior::FirstItemStack {
+    if event.behavior.first_object() {
         sources.push("picked".to_owned());
     } else if event.behavior == Behavior::ChainComponent {
         sources.push("modified".to_owned());
@@ -608,8 +675,12 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
     }
     sources.resize(layout.objects, "null".to_owned());
     scalars.resize(layout.scalars, "0L".to_owned());
-    let wire_id = if event.network_delivery() {
-        // Keep the callback shape unchanged. Only network-capable events
+    let wire_id = if event.loading_callback() {
+        // ModelManager schedules preparation on its own executor. Never expose
+        // live game objects even if a resource executor happens to run inline.
+        format!("({} | Integer.MIN_VALUE)", event.id)
+    } else if event.network_delivery() {
+        // Keep the callback shape unchanged. These network callbacks
         // can mark their delivery as off the owning game thread.
         let owner = event
             .args
@@ -642,6 +713,9 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
         format!("fire({})", forwarded.join(", "))
     };
     let body = match event.behavior {
+        Behavior::PermissionRequest | Behavior::PrepareOffline | Behavior::CombinedFluids => {
+            unreachable!()
+        }
         Behavior::Notify | Behavior::Ordered => fire,
         Behavior::FirstTriState => decision(
             &fire,
@@ -650,16 +724,37 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
             false,
         ),
         Behavior::FirstNonPass | Behavior::FirstNonNull => format!("Interactions.result({fire})"),
-        Behavior::FirstItemStack => format!(
+        Behavior::FirstTooltip => format!(
             r#"{{
-                    var picked = new net.minecraft.world.item.ItemStack[1];
+                    var picked = new Object[1];
                     return switch ({fire}) {{
                         case 0 -> null;
-                        case 1 -> java.util.Objects.requireNonNull(picked[0]);
-                        default -> throw new LinkageError("Invalid pick result");
+                        case 1 -> net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent.create(
+                            net.minecraft.network.chat.Component.literal((String) picked[0]).getVisualOrderText());
+                        case 2 -> (net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent)
+                            java.util.Objects.requireNonNull(picked[0]);
+                        default -> throw new LinkageError("Invalid tooltip result");
                     }};
                 }}"#
         ),
+        Behavior::FirstItemStack | Behavior::FirstAdvancement | Behavior::FirstLootTable => {
+            let class = match event.behavior {
+                Behavior::FirstItemStack => "net.minecraft.world.item.ItemStack",
+                Behavior::FirstAdvancement => "net.minecraft.advancements.Advancement",
+                Behavior::FirstLootTable => "net.minecraft.world.level.storage.loot.LootTable",
+                _ => unreachable!(),
+            };
+            format!(
+                r#"{{
+                    var picked = new {class}[1];
+                    return switch ({fire}) {{
+                        case 0 -> null;
+                        case 1 -> java.util.Objects.requireNonNull(picked[0]);
+                        default -> throw new LinkageError("Invalid object result");
+                    }};
+                }}"#
+            )
+        }
         Behavior::FirstEventResult => decision(
             &fire,
             "net.fabricmc.fabric.api.util.EventResult",
@@ -723,6 +818,57 @@ fn render_adapter(event: &Event, layout: Layout, route: Route) -> String {
         ),
         _ => format!("{fire} != 0"),
     };
+    if event.loading_callback() {
+        // Fabric grants transitive access to BuiltInBlockModels.Builder in the
+        // running game. The original compiler classpath still hides it. Link an
+        // ordinary typed SAM once at installation without naming that private
+        // class in Java source or adapting a method handle on every callback.
+        let owner = &event.owner;
+        let descriptor = crate::parse::MODEL_DESCRIPTOR;
+        let method = crate::parse::MODEL_METHOD;
+        return format!(
+            r#"case {} -> {{
+                    class ModelDispatch {{
+                        static void prepare(Object a0) {{ {body}; }}
+                    }}
+                    {owner} handler;
+                    try {{
+                        var lookup = java.lang.invoke.MethodHandles.lookup();
+                        var signature = java.lang.invoke.MethodType.fromMethodDescriptorString(
+                                "{descriptor}", {owner}.class.getClassLoader());
+                        var direct = lookup.findStatic(ModelDispatch.class, "prepare",
+                                java.lang.invoke.MethodType.methodType(void.class, Object.class));
+                        var factory = java.lang.invoke.LambdaMetafactory.metafactory(
+                                lookup, "{method}", java.lang.invoke.MethodType.methodType({owner}.class),
+                                signature, direct, signature);
+                        handler = ({owner}) factory.getTarget().invokeExact();
+                    }} catch (Throwable cause) {{
+                        throw new LinkageError("Cannot link Fabric model preparation", cause);
+                    }}
+                    {owner}.EVENT.register(handler);
+                }}"#,
+            event.id
+        );
+    }
+    if event.module == "fabric-rendering-v1" {
+        let guarded = match event.behavior {
+            Behavior::Ordered => format!("if (game != null && game.isSameThread()) {body};"),
+            Behavior::StopOnFalse | Behavior::AllTrue => {
+                format!("return game == null || !game.isSameThread() || {body};")
+            }
+            Behavior::FirstTooltip => {
+                format!("if (game == null || !game.isSameThread()) return null; {body}")
+            }
+            _ => unreachable!("unsupported renderer callback"),
+        };
+        return format!(
+            "case {} -> {}.{}.register(({}) -> {{ var game = net.minecraft.client.Minecraft.getInstance(); {guarded} }});",
+            event.id,
+            event.owner,
+            event.name,
+            params.join(", ")
+        );
+    }
     if let Route::Cleanup(flag, cleanup) = route {
         assert_eq!(event.behavior, Behavior::Notify);
         return format!(
@@ -933,6 +1079,61 @@ mod tests {
             assert!(source.contains("legacy.register("));
             assert_eq!(source.contains("isSameThread()"), event.client);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn provider_layout_follows_the_wire_instead_of_erased_sam_types() -> Result<()> {
+        for (event, api) in [
+            ("PermissionEvents.ON_REQUEST", "permission.cast("),
+            ("PermissionEvents.PREPARE_OFFLINE_PLAYER", "mutable.set("),
+            (
+                "FluidStorage.GENERAL_COMBINED_PROVIDER",
+                "ContentItemFluids.find(",
+            ),
+        ] {
+            let plan = selected(event)?;
+            let fluid = event.starts_with("FluidStorage.");
+            let lanes = if fluid { 2 } else { 3 };
+            assert_eq!((plan.layout.objects, plan.layout.scalars), (lanes, lanes));
+            assert_eq!(plan.events.len(), 1);
+            let src = adapter(&plan.events[0], plan.layout);
+            assert_eq!(src.matches("fire(").count(), 1);
+            assert!(src.contains(api));
+            assert!(!src.contains("server,") && !src.contains(", context,"));
+            assert!(!plan.has_type("MinecraftServer"));
+            assert!(!plan.has_type("PermissionNode"));
+            assert!(!plan.has_type("ContainerItemContext"));
+            assert_eq!(plan.includes("content.item_fluids"), fluid);
+            assert!(!plan.includes("server.commands"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn erased_data_callbacks_select_their_exact_result_and_registry() -> Result<()> {
+        for ty in ["LootTable", "Advancement"] {
+            let other = if ty == "Advancement" {
+                "LootTable"
+            } else {
+                "Advancement"
+            };
+            let replace = selected(&format!("{ty}Events.REPLACE"))?;
+            assert!(replace.has_type(ty));
+            assert!(!replace.has_type(other));
+            let java = adapter(&replace.events[0], replace.layout);
+            assert!(java.contains(&format!(".{ty}[1]")));
+            assert!(java.contains("case 0 -> null"));
+            assert_eq!(java.matches("fire(").count(), 1);
+            let all = selected(&format!("{ty}Events.ALL_LOADED"))?;
+            assert!(all.has_type(&format!("{ty}Registry")));
+            assert!(!all.has_type(&format!("{other}Registry")));
+            assert_eq!(all.events[0].behavior, Behavior::Ordered);
+        }
+        let data = selected("LootTableEvents.MODIFY_DROPS")?;
+        assert!(data.has_type("LootDrops"));
+        assert!(!data.has_type("TooltipLines"));
+        assert!(!data.includes("content.item_fluids"));
         Ok(())
     }
 

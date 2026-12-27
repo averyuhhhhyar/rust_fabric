@@ -1,0 +1,127 @@
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext;
+import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
+import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
+import net.fabricmc.fabric.api.transfer.v1.storage.Storage;
+import net.fabricmc.fabric.api.transfer.v1.storage.StoragePreconditions;
+import net.fabricmc.fabric.api.transfer.v1.storage.base.CombinedStorage;
+import net.fabricmc.fabric.api.transfer.v1.storage.base.SingleSlotStorage;
+import net.fabricmc.fabric.api.transfer.v1.transaction.TransactionContext;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+
+/** Listener results are declaration slots, never Java handles or opaque native addresses. */
+final class ContentItemFluids {
+    private ContentItemFluids() {}
+    private static volatile Rule[] rules = new Rule[0];
+
+    private static IllegalStateException invalid() {
+        return new IllegalStateException("Invalid @ID@ fluid container declaration");
+    }
+
+    private static Identifier key(ByteBuffer data) {
+        if (data.remaining() < 2) throw invalid();
+        int length = Short.toUnsignedInt(data.getShort());
+        if (length == 0 || length > data.remaining()) throw invalid();
+        String key = new String(data.array(), data.position(), length, StandardCharsets.US_ASCII);
+        data.position(data.position() + length);
+        if (key.indexOf(':') <= 0 || key.endsWith(":")) throw invalid();
+        return Identifier.parse(key);
+    }
+
+    static void install() {
+        byte[] bytes = new byte[65536];
+        int length = ContentApi.itemFluids(bytes);
+        if (length < 4 || length > bytes.length) throw invalid();
+        var data = ByteBuffer.wrap(bytes, 0, length);
+        if (data.getInt() != 0x52464331) throw invalid(); // RFC1
+        var batch = new ArrayList<Rule>();
+        while (data.hasRemaining()) {
+            var full = key(data);
+            if (!full.getNamespace().equals("@ID@") || !data.hasRemaining() || data.get() != 0) throw invalid();
+            var empty = key(data);
+            var fluid = key(data);
+            if (empty.equals(full) || data.remaining() < 8) throw invalid();
+            long amount = data.getLong();
+            if (amount <= 0) throw invalid();
+            batch.add(new Rule(full, empty, fluid, amount));
+        }
+        rules = batch.toArray(Rule[]::new);
+    }
+
+    static Storage<FluidVariant> find(ContainerItemContext context, int[] slots) {
+        if (context == null || slots == null || slots.length == 0) return null;
+        var input = context.getItemVariant();
+        if (input.isBlank() || input.hasComponents()) return null;
+        var id = BuiltInRegistries.ITEM.getKey(input.getItem());
+        var table = rules;
+        Storage<FluidVariant> first = null;
+        ArrayList<Storage<FluidVariant>> parts = null;
+        for (int slot : slots) {
+            if (slot == -1) continue;
+            if (slot < 0 || slot >= table.length) throw invalid();
+            var port = table[slot].open(context, input, id);
+            if (port == null) continue;
+            if (first == null) {
+                first = port;
+            } else {
+                if (parts == null) {
+                    parts = new ArrayList<>();
+                    parts.add(first);
+                }
+                parts.add(port);
+            }
+        }
+        return parts == null ? first : new CombinedStorage<>(parts);
+    }
+
+    // Resolve optional external items on demand, after other mods finish registration.
+    private record Rule(Identifier full, Identifier empty, Identifier fluid, long droplets) {
+        Port open(ContainerItemContext context, ItemVariant input, Identifier id) {
+            boolean fill = empty.equals(id);
+            if (!fill && !full.equals(id)) return null;
+            var item = BuiltInRegistries.ITEM.getOptional(fill ? full : empty).orElse(null);
+            var type = BuiltInRegistries.FLUID.getOptional(fluid).orElse(null);
+            if (item == null || type == null) return null;
+            var output = ItemVariant.of(item);
+            var variant = FluidVariant.of(type);
+            if (output.isBlank() || variant.isBlank() || variant.getFluid() != type) return null;
+            return new Port(Thread.currentThread(), context, input, output, variant, droplets, fill);
+        }
+    }
+
+    // A single view ensures extraction through iterator() cannot bypass the same
+    // live stack and component checks as extraction through Storage itself.
+    private record Port(Thread owner, ContainerItemContext context, ItemVariant input,
+            ItemVariant output, FluidVariant fluid, long droplets, boolean fill)
+            implements SingleSlotStorage<FluidVariant> {
+        private boolean current() {
+            return Thread.currentThread() == owner && input.equals(context.getItemVariant());
+        }
+
+        @Override public boolean supportsInsertion() { return fill; }
+        @Override public boolean supportsExtraction() { return !fill; }
+        @Override public boolean isResourceBlank() { return fill || !current(); }
+        @Override public FluidVariant getResource() { return isResourceBlank() ? FluidVariant.blank() : fluid; }
+        @Override public long getAmount() { return isResourceBlank() ? 0 : droplets; }
+        @Override public long getCapacity() { return current() ? droplets : 0; }
+
+        @Override
+        public long insert(FluidVariant resource, long amount, TransactionContext tx) {
+            return exchange(resource, amount, tx, true);
+        }
+
+        @Override
+        public long extract(FluidVariant resource, long amount, TransactionContext tx) {
+            return exchange(resource, amount, tx, false);
+        }
+
+        private long exchange(FluidVariant resource, long amount, TransactionContext tx, boolean filling) {
+            StoragePreconditions.notBlankNotNegative(resource, amount);
+            if (fill != filling || amount < droplets || !fluid.equals(resource) || !current()) return 0;
+            return context.exchange(output, 1, tx) == 1 ? droplets : 0;
+        }
+    }
+}

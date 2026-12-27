@@ -1,0 +1,29 @@
+import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
+import net.fabricmc.fabric.api.transfer.v1.fluid.base.SingleFluidStorage;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.entity.BlockEntity;
+
+/** Fabric owns nested snapshots and rollback. Reject operations on detached handles. */
+final class ContentFluidTank extends SingleFluidStorage {
+    private final BlockEntity owner;
+    private final long capacity;
+
+    ContentFluidTank(BlockEntity owner, long capacity) {
+        this.owner = owner;
+        this.capacity = capacity;
+    }
+
+    private boolean live() {
+        return owner.getLevel() instanceof ServerLevel level && level.getServer().isSameThread()
+            && !owner.isRemoved() && level.getBlockEntity(owner.getBlockPos()) == owner;
+    }
+
+    @Override protected long getCapacity(FluidVariant variant) { return capacity; }
+    @Override protected boolean canInsert(FluidVariant variant) { return live(); }
+    @Override protected boolean canExtract(FluidVariant variant) { return live(); }
+
+    @Override
+    protected void onFinalCommit() {
+        if (live()) owner.setChanged();
+    }
+}

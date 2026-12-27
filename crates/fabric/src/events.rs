@@ -3,6 +3,8 @@
 mod chain;
 pub(crate) mod eligibility;
 pub mod filter;
+mod offers;
+mod permissions;
 mod program;
 #[cfg(feature = "async")]
 pub(crate) mod session;
@@ -13,6 +15,10 @@ use fabric_runtime::{
     EnvUnowned, JClass, JObject,
     jni::errors::{Error, Result, ThrowRuntimeExAndDefault},
     subscriptions,
+};
+pub use offers::FluidContainer;
+pub use permissions::{
+    PermissionKey, PermissionKind, PermissionSubject, PermissionValue, SubjectKind,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -278,7 +284,7 @@ impl Reply for Option<fabric_bindings::Direction> {
 }
 
 // Decisions normally fit in the low byte of the registration revision.
-// A picked stack also needs an object reference. Publish it into this
+// Replacement callbacks also return an object reference. Publish it into this
 // invocation's typed Java array while the originating frame is still live.
 trait Complete {
     fn complete(self, args: &Arguments<'_, '_>) -> Result<u8>;
@@ -288,14 +294,41 @@ impl<T: Reply> Complete for T {
         Ok(self.code())
     }
 }
-impl Complete for Option<fabric_bindings::ItemStack<'_, '_>> {
+macro_rules! complete_object {
+    ($($name:ident),*) => {$(
+        impl Complete for Option<fabric_bindings::$name<'_, '_>> {
+            fn complete(self, args: &Arguments<'_, '_>) -> Result<u8> {
+                let Some(value) = self else { return Ok(0) };
+                let Stored::ObjectResult(array) = &args.slots[5] else {
+                    return Err(Error::WrongObjectType);
+                };
+                value.with_java(|java, raw| array.set_element(java.env, 0, raw))?;
+                Ok(1)
+            }
+        }
+    )*}
+}
+complete_object!(ItemStack, Advancement, LootTable);
+
+impl Complete for Option<crate::client::Tooltip<'_, '_>> {
     fn complete(self, args: &Arguments<'_, '_>) -> Result<u8> {
-        let Some(stack) = self else { return Ok(0) };
-        let Stored::ObjectResult(array) = &args.slots[5] else {
+        let Some(value) = self else { return Ok(0) };
+        let (Stored::TooltipComponent(input), Stored::ObjectResult(output)) =
+            (&args.slots[0], &args.slots[5])
+        else {
             return Err(Error::WrongObjectType);
         };
-        stack.with_java(|java, raw| array.set_element(java.env, 0, raw))?;
-        Ok(1)
+        match value {
+            crate::client::Tooltip::Text(label) => input.with_java(|java, _| {
+                let text = fabric_runtime::jni::objects::Auto::new(java.env.new_string(label)?);
+                output.set_element(java.env, 0, &*text)?;
+                Ok(1)
+            }),
+            crate::client::Tooltip::Custom(view) => view.with_java(|java, raw| {
+                output.set_element(java.env, 0, raw)?;
+                Ok(2)
+            }),
+        }
     }
 }
 
@@ -389,8 +422,8 @@ fn run(
             }
         });
     }
-    let network = fabric_bindings::network_delivery(event);
-    if client && !network {
+    let unconfined = fabric_bindings::unconfined_delivery(event);
+    if client && !unconfined {
         let local = CLIENT_LOCAL.with_borrow(|map| map.get(&event).cloned().unwrap_or_default());
         local.call(|f| {
             if active(f.slot) {
@@ -422,8 +455,8 @@ fn run(
         }
     }
     #[cfg(feature = "parallel")]
-    // Do not run the scoped game-thread service loop on Netty.
-    if !network
+    // Do not run the scoped game-thread service loop on network or resource workers.
+    if !unconfined
         && !guard.nested
         && let List::Many(group) = &callbacks
         && let Some(pool) = crate::parallel::workers()
@@ -460,12 +493,15 @@ const CLIENT_DISCONNECT_ID: i32 = client::ClientPlayConnectionEvents::DISCONNECT
 const CLIENT_STOPPING_ID: i32 = client::ClientLifecycleEvents::CLIENT_STOPPING.0.id;
 const JOIN_TOKEN_ONLY: bool = !client::ClientPlayConnectionEvents::JOIN.0.label.is_empty();
 
-// A network callback uses the sign bit of its event id when the Java
-// owner reports a different thread. Validate before touching session state.
+// Resource preparation always disables live access. Network callbacks do so
+// when Java reports a different thread. Validate before touching session state.
 fn delivery(wire_id: i32, session: Option<i64>) -> Result<(i32, bool)> {
     let event = wire_id & i32::MAX;
     let off_owner = wire_id < 0;
-    if event > i32::from(u8::MAX) || (off_owner && !fabric_bindings::network_delivery(event)) {
+    if event > i32::from(u8::MAX)
+        || (off_owner && !fabric_bindings::unconfined_delivery(event))
+        || (!off_owner && fabric_bindings::resource_preparation(event))
+    {
         return Err(Error::WrongObjectType);
     }
     if let Some(token) = session
@@ -514,6 +550,14 @@ pub fn dispatch<'local>(
             }
             #[cfg(feature = "async")]
             session::stop(event);
+            if let Some(offline) = fabric_bindings::permission_kind(event) {
+                let result = permissions::dispatch(env, event, offline, inputs, scalars)?;
+                return Ok((subscriptions() << 8) | i32::from(result));
+            }
+            if Some(event) == fabric_bindings::FLUID_PROVIDER {
+                let result = offers::dispatch(env, event, inputs, scalars)?;
+                return Ok((subscriptions() << 8) | i32::from(result));
+            }
             if fabric_bindings::text_chain(event) {
                 let [holder, ..] = inputs;
                 let changed = text::dispatch(env, event, holder)?;
@@ -749,6 +793,27 @@ mod tests {
     }
 
     #[test]
+    fn model_worker_cannot_reclassify_as_owner() {
+        let key = client::BuiltInBlockModelsCallback::EVENT.0;
+        if fabric_bindings::resource_preparation(key.id) {
+            assert!(delivery(key.id, None).is_err());
+            assert_eq!(delivery(key.id | i32::MIN, None).unwrap(), (key.id, true));
+            assert!(delivery(key.id | i32::MIN, Some(1)).is_err());
+        }
+        assert_eq!(
+            client::LevelRenderEvents::END_EXTRACTION.0.id,
+            client::LevelExtractionEvents::END_EXTRACTION.0.id
+        );
+        assert_eq!(
+            client::LevelRenderEvents::AFTER_BLOCK_OUTLINE_EXTRACTION
+                .0
+                .id,
+            client::LevelExtractionEvents::AFTER_BLOCK_OUTLINE_EXTRACTION
+                .0
+                .id
+        );
+    }
+    #[test]
     fn network_delivery_uses_the_shared_registry_even_on_the_client() {
         for key in [
             client::ClientPlayConnectionEvents::DISCONNECT.0,
@@ -775,7 +840,7 @@ mod tests {
             server::ServerPlayConnectionEvents::DISCONNECT.0,
             server::ServerConfigurationConnectionEvents::DISCONNECT.0,
         ] {
-            assert!(fabric_bindings::network_delivery(key.id));
+            assert!(fabric_bindings::unconfined_delivery(key.id));
             assert_eq!(delivery(key.id, None).unwrap(), (key.id, false));
             assert_eq!(
                 delivery(key.id | i32::MIN, Some(0)).unwrap(),
@@ -799,7 +864,7 @@ mod tests {
             assert!(delivery(disconnect, Some(invalid)).is_err());
         }
         let init = client::ClientPlayConnectionEvents::INIT.0.id;
-        assert!(!fabric_bindings::network_delivery(init));
+        assert!(!fabric_bindings::unconfined_delivery(init));
         for invalid in [
             init | i32::MIN,
             i32::MIN,

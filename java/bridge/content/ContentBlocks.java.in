@@ -74,6 +74,9 @@ final class ContentBlocks {
         // @if content.block_tick
         allowed |= 64;
         // @end
+        // @if content.fluid_tank
+        allowed |= 128;
+        // @end
         while (data.hasRemaining()) {
             if (data.remaining() < 2) throw invalid();
             int length = Short.toUnsignedInt(data.getShort());
@@ -127,8 +130,23 @@ final class ContentBlocks {
                     throw new IllegalStateException("Duplicate block entity " + id);
                 }
                 int tick = (flags & 64) != 0 ? tickSlot++ : -1;
-                entities.put(key, new ContentBlockEntity.Settings(data.getInt(), tick));
-            } else if ((flags & 64) != 0) throw invalid();
+                int initial = data.getInt();
+                // @if content.fluid_tank
+                long capacity = 0;
+                int sides = 0;
+                if ((flags & 128) != 0) {
+                    if (data.remaining() < 9) throw invalid();
+                    capacity = data.getLong();
+                    sides = Byte.toUnsignedInt(data.get());
+                    if (capacity <= 0 || sides > 63) throw invalid();
+                }
+                // @end
+                entities.put(key, new ContentBlockEntity.Settings(initial, tick
+                    // @if content.fluid_tank
+                    , capacity, sides
+                    // @end
+                ));
+            } else if ((flags & (64 | 128)) != 0) throw invalid();
             // @end
             entries.put(key, properties);
         }

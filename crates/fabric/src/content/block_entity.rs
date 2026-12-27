@@ -16,6 +16,7 @@
 #[must_use]
 pub struct BlockEntity {
     pub(super) initial: i32,
+    pub(super) tank: Option<super::fluid::FluidTank>,
     pub(super) tick: Option<fn(BlockTick) -> i32>,
 }
 
@@ -34,8 +35,21 @@ impl BlockEntity {
     pub const fn new(initial: i32) -> Self {
         Self {
             initial,
+            tank: None,
             tick: None,
         }
+    }
+
+    /// Attach one sided, persisted fluid tank per placed block. The provider
+    /// participates in Fabric transactions and rejects stale handles.
+    pub fn fluid_tank(mut self, tank: super::fluid::FluidTank) -> Self {
+        if !fabric_bindings::CONTENT_FLUID_TANK {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[content.fluid_tank]__");
+            std::hint::black_box(&tank);
+        }
+        self.tank = Some(tank);
+        self
     }
 
     /// Advance this instance on each server tick in a ticking chunk.

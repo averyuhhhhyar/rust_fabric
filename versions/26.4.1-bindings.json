@@ -10,6 +10,16 @@
     "files": 7537
   },
   "modules": {
+    "fabric-advancement-api-v1": {
+      "version": "1.0.12+d014d2f6ed",
+      "classes": "9798f6b3923da789fbd0b21c18e77d55438ddc681add337a8c80464ff391e71d",
+      "sources": "53652648c8c20ce0461444f7893f54f899418ee53d01a7c1ceaae55656e44eb6"
+    },
+    "fabric-block-api-v1": {
+      "version": "3.2.1+d014d2f6ed",
+      "classes": "f7f6b5299ecead0d54bf4d83845814cb122aad65a76cb1101d42ebba397639fa",
+      "sources": "c34470265a1bb0bf1823228eede6378d8ac87ae2f8319e83599b072926db0d30"
+    },
     "fabric-command-api-v2": {
       "version": "4.0.6+d014d2f6ed",
       "classes": "7e5192d88a1a601471e3e4872ae668929daf822e2391a729aacfbd923e476ca5",
@@ -24,6 +34,11 @@
       "version": "2.2.56+d014d2f6ed",
       "classes": "06a8f5ccf3db75111d572e551b200aa63ed6f893484098b174a01dca1000105e",
       "sources": "678473b019f74fe8bc641c3cb744c9a239131ac418ae11d7c92ba84fcaef2b07"
+    },
+    "fabric-dimensions-v1": {
+      "version": "5.1.30+d014d2f6ed",
+      "classes": "6d1d6502d3618815813831421622b1fdfe9b6a6dd3df1af54cc02ed384f9cef8",
+      "sources": "9df6987c41db56ec46d4c1cf484f337d3073af69453c441076fc5b24942ff825"
     },
     "fabric-entity-events-v1": {
       "version": "6.0.12+d014d2f6ed",
@@ -45,6 +60,11 @@
       "classes": "ad64709ca8139daa49b439fafdd76a54486588d2b221d9d1cf42641b7b1dd05b",
       "sources": "197529c054e5128ab58c03ef546d33c90917475b01c162bb383937dd491de122"
     },
+    "fabric-loot-api-v3": {
+      "version": "4.0.20+d014d2f6ed",
+      "classes": "11cfe8c16428d2b7c2df44ed126fa63e6e16dc22df79cbe577d6291650278e2d",
+      "sources": "7ce1fe9c6d43cc1f6b711845be5a8727017458c9100d5ca353deb02250734cbe"
+    },
     "fabric-message-api-v1": {
       "version": "7.1.5+d014d2f6ed",
       "classes": "ed7dec94dddc80b2a843a841a4ea7afbad179d9cb2cc3660c20e60274d974f2e",
@@ -60,10 +80,40 @@
       "classes": "e691add155c1d40418552caf34d31b5e38768ed4aa8807a72c8cc0559e1befb7",
       "sources": "206494788a8b568ed18258df51597cad7421523eb23b92f721d62cbe2b69dc3e"
     },
+    "fabric-particles-v1": {
+      "version": "5.0.43+d014d2f6ed",
+      "classes": "39f43562cabd879efec9404fd322f7c01c71f1d78798b0f20c00ceece68bee75",
+      "sources": "97a230e40a26b68b3156f5b6a48f1812f0e57299a0b588f6e1bc3fac04284aeb"
+    },
+    "fabric-permission-api-v1": {
+      "version": "2.0.7+d014d2f6ed",
+      "classes": "bf67e01d8d63b0a961289a1ccf497eca1c0b58afbb092d3fce7b35012a3ed780",
+      "sources": "8b18d5bd5fb1cf9e358b37ef675d9320efe8cd0c3f701cc0032e686358d50707"
+    },
+    "fabric-recipe-api-v1": {
+      "version": "10.0.26+d014d2f6ed",
+      "classes": "092ccf96b2e1935096a384263cbc3cfb67f94b76f2083436ae40a55b14ccbb56",
+      "sources": "9d5b01b368222826c3fad8b58abe1b2b74f788da80e0e5a839cc6ae448611186"
+    },
+    "fabric-registry-sync-v0": {
+      "version": "8.1.17+67194773ed",
+      "classes": "b6654227e317cf3127f6a43a4d99205c0f7d313e1594e81c432aafa4775c1f2b",
+      "sources": "6bee519df23ef64ce44aee2fd19683ff50cc38c5ccb6cefb376088eb31943464"
+    },
+    "fabric-rendering-v1": {
+      "version": "30.0.4+d014d2f6ed",
+      "classes": "4f3b949c4efc030122a732f5cce6cbeaeb1d0dee0e6bc3f65dc762191e2c16cd",
+      "sources": "f24b973b1009fb93e268ddcc47848bce9ad5ec46882a74f75fff301d0476d050"
+    },
     "fabric-screen-api-v1": {
       "version": "6.0.9+d014d2f6ed",
       "classes": "6ecb1ce30495ff653bbda9eaa49f7450622fed03ecad6458d00d3a8feb3943ce",
       "sources": "0602461c4e2ed97f203621f0b08da7b8dbb0cee24eb82888e18e6b2856ad49b7"
+    },
+    "fabric-transfer-api-v1": {
+      "version": "8.0.41+d014d2f6ed",
+      "classes": "08cd5f9ba45c45f64dfd6b17472fb407a391a18fb2529ddffa7df7af79baa24d",
+      "sources": "6121f069cb56ff0ca79a3be1174db98a37f8a6ca8ca325935d5e92bf690dfaec"
     }
   }
 }

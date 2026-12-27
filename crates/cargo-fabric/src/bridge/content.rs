@@ -9,6 +9,35 @@ const MOBS: &str = include_str!("../../../../java/bridge/content/ContentMobs.jav
 const ITEMS: &str = include_str!("../../../../java/bridge/content/ContentItems.java.in");
 
 pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> Result<()> {
+    if plan.includes("content.item_fluids") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentItemFluids", m.namespace),
+            &include_str!("../../../../java/bridge/content/ContentItemFluids.java.in")
+                .replace("@ID@", &m.id),
+            javac,
+        )?;
+    }
+    if plan.includes("content.fluid_tank") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentFluidTank", m.namespace),
+            include_str!("../../../../java/bridge/content/ContentFluidTank.java.in"),
+            javac,
+        )?;
+    }
+    if plan.includes("content.providers") {
+        hooks::source(
+            tmp,
+            &format!("{}.ContentProviders", m.namespace),
+            &super::selected(
+                include_str!("../../../../java/bridge/content/ContentProviders.java.in"),
+                |key| plan.includes(key),
+            )
+            .replace("@ID@", &m.id),
+            javac,
+        )?;
+    }
     if plan.includes("content.attachments") {
         hooks::source(
             tmp,
@@ -154,6 +183,14 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
 
     let mobs = plan.includes("content.mobs");
     let attachments = plan.includes("content.attachments");
+    inspect_writer(
+        archive,
+        prefix,
+        "ContentProviders",
+        plan.includes("content.providers"),
+    )?;
+    let containers = plan.includes("content.item_fluids");
+    inspect_writer(archive, prefix, "ContentItemFluids", containers)?;
     inspect_writer(archive, prefix, "ContentAttachments", attachments)?;
     let menus = plan.includes("content.menus");
     inspect_writer(archive, prefix, "ContentMenus", menus)?;
@@ -161,6 +198,9 @@ pub(super) fn inspect(archive: &mut ZipArchive<File>, prefix: &str, plan: &Plan)
     let render = plan.includes("content.mob_render");
     inspect_writer(archive, prefix, "ContentRenderers", render)?;
     for (name, selected) in [
+        ("ContentItemFluids$Rule", containers),
+        ("ContentItemFluids$Port", containers),
+        ("ContentFluidTank", plan.includes("content.fluid_tank")),
         ("ContentAttachments$Definition", attachments),
         ("ContentAttachments$Entry", attachments),
         ("ContentMenus$Definition", menus),
@@ -301,6 +341,15 @@ mod tests {
                 vec!["content.block_tick", "content.block_use"],
                 false,
             ),
+            (Mode::Selected, vec!["content.item_fluids"], false),
+            (Mode::Selected, vec!["content.fluid_read"], false),
+            (Mode::Selected, vec!["content.fluid_tank"], false),
+            (Mode::Selected, vec!["content.fluids.insert.v1"], false),
+            (Mode::Selected, vec!["content.fluids.extract.v1"], false),
+            (Mode::Selected, vec!["content.block_lookup"], false),
+            (Mode::Selected, vec!["content.entity_lookup"], false),
+            (Mode::Selected, vec!["content.block_provider"], false),
+            (Mode::Selected, vec!["content.entity_provider"], false),
             (Mode::Selected, vec!["content.attachments"], false),
             (Mode::Selected, vec!["content.attachment_read"], false),
             (Mode::Selected, vec!["content.attachments.set.v1"], false),
@@ -344,6 +393,56 @@ mod tests {
             compile(&m, &plan, tmp.path(), &mut javac)?;
             let pkg = tmp.path().join("dev/example");
             let attachments = plan.includes("content.attachments");
+            let containers = plan.includes("content.item_fluids");
+            assert_eq!(pkg.join("ContentItemFluids.java").exists(), containers);
+            let tank = plan.includes("content.fluid_tank");
+            assert_eq!(pkg.join("ContentFluidTank.java").exists(), tank);
+            if pkg.join("ContentBlockEntity.java").exists() {
+                assert_eq!(
+                    std::fs::read_to_string(pkg.join("ContentBlockEntity.java"))?
+                        .contains("FluidStorage.SIDED"),
+                    tank
+                );
+            }
+            let providers = pkg.join("ContentProviders.java");
+            assert_eq!(providers.exists(), plan.includes("content.providers"));
+            if providers.exists() {
+                let java = std::fs::read_to_string(providers)?;
+                assert_eq!(
+                    java.contains("registerForBlocks("),
+                    plan.includes("content.block_provider")
+                );
+                assert_eq!(
+                    java.contains("registerForTypes("),
+                    plan.includes("content.entity_provider")
+                );
+                assert!(!java.contains("net.minecraft.client.") && !java.contains("@ID@"));
+            }
+            let native = super::super::bridge(&m, &[], &plan)?;
+            assert_eq!(
+                native.contains("blockLookup("),
+                plan.includes("content.block_lookup")
+            );
+            assert_eq!(
+                native.contains("entityLookup("),
+                plan.includes("content.entity_lookup")
+            );
+            assert_eq!(
+                native.contains("fluidSnapshot("),
+                plan.includes("content.fluid_read")
+            );
+            assert_eq!(
+                native.contains("storage.insert("),
+                plan.includes("content.fluids.insert.v1")
+            );
+            assert_eq!(
+                native.contains("storage.extract("),
+                plan.includes("content.fluids.extract.v1")
+            );
+            assert_eq!(
+                native.contains("FluidStorage.SIDED"),
+                plan.includes("content.fluid_access")
+            );
             let attachment_source = pkg.join("ContentAttachments.java");
             assert_eq!(attachment_source.exists(), attachments);
             if attachments {
@@ -456,6 +555,9 @@ mod tests {
             assert_eq!(
                 javac.get_args().count(),
                 usize::from(selected)
+                    + usize::from(containers)
+                    + usize::from(tank)
+                    + usize::from(plan.includes("content.providers"))
                     + usize::from(attachments)
                     + 2 * usize::from(menus)
                     + usize::from(blocks)

@@ -4,12 +4,10 @@ use fabric::prelude::*;
 
 macro_rules! observe {
     ($event:path, |$($arg:pat_param),*| $reply:expr, $name:literal) => {{
-        let mut seen = false;
+        // Permissions and storage providers may run on concurrent callers.
+        let seen = std::sync::Once::new();
         $event.register(move |$($arg),*| {
-            if !seen {
-                seen = true;
-                println!("RUST_FABRIC_OBSERVED {}", $name);
-            }
+            seen.call_once(|| println!("RUST_FABRIC_OBSERVED {}", $name));
             Ok($reply)
         });
     }};

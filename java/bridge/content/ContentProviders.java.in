@@ -1,0 +1,79 @@
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+// @if content.block_provider
+import net.fabricmc.fabric.api.lookup.v1.block.BlockApiLookup;
+// @end
+// @if content.entity_provider
+import net.fabricmc.fabric.api.lookup.v1.entity.EntityApiLookup;
+// @end
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+
+/** Integer providers use the public Fabric lookup contract. Do not retain live arguments. */
+final class ContentProviders {
+    private ContentProviders() {}
+
+    private static IllegalStateException invalid() {
+        return new IllegalStateException("Invalid @ID@ lookup provider");
+    }
+
+    private static Identifier key(ByteBuffer data) {
+        if (data.remaining() < 2) throw invalid();
+        int length = Short.toUnsignedInt(data.getShort());
+        if (length == 0 || length > data.remaining()) throw invalid();
+        String key = new String(data.array(), data.position(), length, StandardCharsets.US_ASCII);
+        data.position(data.position() + length);
+        var id = Identifier.parse(key);
+        if (!id.getNamespace().equals("@ID@") || id.getPath().isEmpty()) throw invalid();
+        return id;
+    }
+
+    private static Integer query(int slot, int entityId, BlockPos pos, Direction side) {
+        long result = ContentApi.provider(slot, entityId, pos.getX(), pos.getY(), pos.getZ(),
+            side == null ? -1 : side.ordinal());
+        if (result == 0) return null;
+        if (result >>> 32 != 1) throw invalid();
+        return (int) result;
+    }
+
+    static void install() {
+        var bytes = new byte[65536];
+        int length = ContentApi.providers(bytes);
+        if (length < 4 || length > bytes.length) throw invalid();
+        var data = ByteBuffer.wrap(bytes, 0, length);
+        if (data.getInt() != 0x52464c31) throw invalid();
+        int next = 0;
+        while (data.hasRemaining()) {
+            int kind = data.get();
+            var lookup = key(data);
+            var target = key(data);
+            int slot = next++;
+            switch (kind) {
+                // @if content.block_provider
+                case 0 -> {
+                    var block = BuiltInRegistries.BLOCK.getOptional(target).orElseThrow();
+                    var api = BlockApiLookup.get(lookup, Integer.class, Direction.class);
+                    if (api.getProvider(block) != null) throw invalid();
+                    api.registerForBlocks((world, pos, state, dataEntity, side) ->
+                        world instanceof ServerLevel level && level.getServer().isSameThread()
+                            ? query(slot, 0, pos, side) : null, block);
+                }
+                // @end
+                // @if content.entity_provider
+                case 1 -> {
+                    var type = BuiltInRegistries.ENTITY_TYPE.getOptional(target).orElseThrow();
+                    var api = EntityApiLookup.get(lookup, Integer.class, Direction.class);
+                    if (api.getProvider(type) != null) throw invalid();
+                    api.registerForTypes((entity, side) ->
+                        entity.level() instanceof ServerLevel level && level.getServer().isSameThread() && !entity.isRemoved()
+                            ? query(slot, entity.getId(), entity.blockPosition(), side) : null, type);
+                }
+                // @end
+                default -> throw invalid();
+            }
+        }
+    }
+}

@@ -22,10 +22,19 @@ fn main() {
                 Behavior::StopOnFalse | Behavior::AllTrue => "true",
                 Behavior::StopOnTrue => "false",
                 Behavior::FirstNonPass => "fabric::minecraft::InteractionResult::Pass",
-                Behavior::FirstNonNull
+                Behavior::PrepareOffline => {
+                    names.truncate(1);
+                    "None"
+                }
+                Behavior::PermissionRequest
+                | Behavior::CombinedFluids
+                | Behavior::FirstNonNull
                 | Behavior::FirstSleepingProblem
                 | Behavior::ChainComponent
                 | Behavior::ChainText
+                | Behavior::FirstAdvancement
+                | Behavior::FirstLootTable
+                | Behavior::FirstTooltip
                 | Behavior::FirstItemStack => "None",
                 Behavior::FirstEventResult => "fabric::event::EventResult::Pass",
                 Behavior::ChainPosition => {
@@ -40,7 +49,7 @@ fn main() {
             let args = names.join(", ");
             writeln!(
                 source,
-                r#"observe!({path}::{family}::{name}, |{args}| {reply}, "{family}.{name}");"#
+                r#"observe!({path}::{family}::{name}, |{args} | {reply}, "{family}.{name}");"#
             )
             .unwrap();
         }

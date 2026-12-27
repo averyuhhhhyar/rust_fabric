@@ -71,8 +71,16 @@
   },
   "classpath": [
     [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api-lookup-api-v1/2.0.32+d014d2f6ed/fabric-api-lookup-api-v1-2.0.32+d014d2f6ed.jar",
+      "0e278be0e5fcbbd80a17fa9b849549b51bad6638685833fd0462989ad53efc98"
+    ],
+    [
       "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-data-attachment-api-v1/2.2.56+d014d2f6ed/fabric-data-attachment-api-v1-2.2.56+d014d2f6ed.jar",
       "06a8f5ccf3db75111d572e551b200aa63ed6f893484098b174a01dca1000105e"
+    ],
+    [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-transfer-api-v1/8.0.41+d014d2f6ed/fabric-transfer-api-v1-8.0.41+d014d2f6ed.jar",
+      "08cd5f9ba45c45f64dfd6b17472fb407a391a18fb2529ddffa7df7af79baa24d"
     ],
     [
       "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-menu-api-v1/2.0.51+d014d2f6ed/fabric-menu-api-v1-2.0.51+d014d2f6ed.jar",
@@ -157,6 +165,38 @@
     [
       "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-item-api-v1/15.0.7+d014d2f6ed/fabric-item-api-v1-15.0.7+d014d2f6ed.jar",
       "9755aaeabece9ec5bc2b7b7d1a93d8a582aacde56be54b3357bebe5682b53641"
+    ],
+    [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-rendering-v1/30.0.4+d014d2f6ed/fabric-rendering-v1-30.0.4+d014d2f6ed.jar",
+      "4f3b949c4efc030122a732f5cce6cbeaeb1d0dee0e6bc3f65dc762191e2c16cd"
+    ],
+    [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-advancement-api-v1/1.0.12+d014d2f6ed/fabric-advancement-api-v1-1.0.12+d014d2f6ed.jar",
+      "9798f6b3923da789fbd0b21c18e77d55438ddc681add337a8c80464ff391e71d"
+    ],
+    [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-block-api-v1/3.2.1+d014d2f6ed/fabric-block-api-v1-3.2.1+d014d2f6ed.jar",
+      "f7f6b5299ecead0d54bf4d83845814cb122aad65a76cb1101d42ebba397639fa"
+    ],
+    [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-dimensions-v1/5.1.30+d014d2f6ed/fabric-dimensions-v1-5.1.30+d014d2f6ed.jar",
+      "6d1d6502d3618815813831421622b1fdfe9b6a6dd3df1af54cc02ed384f9cef8"
+    ],
+    [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-loot-api-v3/4.0.20+d014d2f6ed/fabric-loot-api-v3-4.0.20+d014d2f6ed.jar",
+      "11cfe8c16428d2b7c2df44ed126fa63e6e16dc22df79cbe577d6291650278e2d"
+    ],
+    [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-particles-v1/5.0.43+d014d2f6ed/fabric-particles-v1-5.0.43+d014d2f6ed.jar",
+      "39f43562cabd879efec9404fd322f7c01c71f1d78798b0f20c00ceece68bee75"
+    ],
+    [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-recipe-api-v1/10.0.26+d014d2f6ed/fabric-recipe-api-v1-10.0.26+d014d2f6ed.jar",
+      "092ccf96b2e1935096a384263cbc3cfb67f94b76f2083436ae40a55b14ccbb56"
+    ],
+    [
+      "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-registry-sync-v0/8.1.17+67194773ed/fabric-registry-sync-v0-8.1.17+67194773ed.jar",
+      "b6654227e317cf3127f6a43a4d99205c0f7d313e1594e81c432aafa4775c1f2b"
     ]
   ],
   "windows": [

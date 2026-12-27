@@ -9,6 +9,14 @@ use fabric::{
     },
 };
 
+use fabric::content::fluid::{BUCKET, FluidKey, FluidPort, FluidTank, Transfer};
+use fabric::content::lookup::{BlockLookup, EntityLookup};
+use fabric::minecraft::Direction;
+use fabric::server::blocks::BlockPos;
+
+const POWER: &str = "rustfabric_lifecycle:power";
+const EXTERNAL: &str = "rustfabric_events_test:power";
+
 use fabric::content::mob::{Attribute, Controls, Goal, GoalAction, GoalEvent, Modifier, Operation};
 
 const BONUS: &[Modifier] = &[Modifier::new(
@@ -101,6 +109,23 @@ fn use_menu(
     })
 }
 
+fn use_tank(level: &Level<'_, '_>, at: BlockPos) -> fabric::Result<InteractionResult> {
+    let port = FluidPort::new(at, Some(Direction::Up));
+    let water = FluidKey::parse("minecraft:water").unwrap();
+    let full = FluidPort::new(at, None);
+    if FluidPort::new(at,Some(Direction::Down)).snapshot(level)?.is_some()
+        || port.insert(level,water,BUCKET+1,Transfer::Exact)?!=Some(0)
+        || port.insert(level,water,BUCKET+1,Transfer::Simulate)?!=Some(BUCKET)
+        || !full.snapshot(level)?.is_some_and(|views|matches!(views.as_slice(),[view] if view.fluid.is_none() && view.amount==0 && view.capacity==BUCKET))
+        || port.insert(level,water,BUCKET+1,Transfer::UpTo)?!=Some(BUCKET)
+        || port.extract(level,water,BUCKET+1,Transfer::Exact)?!=Some(0)
+        || port.extract(level,water,1,Transfer::Exact)?!=Some(1)
+        || !full.snapshot(level)?.is_some_and(|views|matches!(views.as_slice(),[view] if view.fluid.as_deref()==Some(water.as_str()) && !view.has_components && view.amount==BUCKET-1)){
+        return Ok(InteractionResult::Fail);
+    }
+    Ok(InteractionResult::SuccessServer)
+}
+
 const GEM: &str = "rustfabric_lifecycle:gem";
 
 fn use_gem(
@@ -175,11 +200,38 @@ pub(super) fn register() -> Result<(), RegistrationError> {
             .strength(3.0, 7.0)
             .light(12)
             .block_entity(
-                fabric::content::BlockEntity::new(-1).server_tick(|tick| tick.data.wrapping_add(1)),
+                fabric::content::BlockEntity::new(-1)
+                    .fluid_tank(
+                        FluidTank::new(BUCKET)
+                            .unwrap()
+                            .sides(&[Direction::Up])
+                            .unwrap(),
+                    )
+                    .server_tick(|tick| tick.data.wrapping_add(1)),
             )
             .on_use(|player, level, position| {
                 if player.is_spectator()? || level.block_state(position)?.is_air()? {
                     return Ok(InteractionResult::Pass);
+                }
+                let at = BlockPos::new(position.x()?, position.y()?, position.z()?);
+                let local = BlockLookup::parse(POWER).unwrap();
+                if local.find(level, at, Some(Direction::Up))? != Some(at.y)
+                    || local.find(level, at, Some(Direction::Down))?.is_some()
+                {
+                    return Ok(InteractionResult::Fail);
+                }
+                let external = BlockLookup::parse(EXTERNAL)
+                    .unwrap()
+                    .find(level, at, None)?;
+                if let Some(signal) = external {
+                    if signal == i32::MAX {
+                        return use_tank(level, at);
+                    }
+                    return Ok(if signal == i32::MIN {
+                        InteractionResult::Consume
+                    } else {
+                        InteractionResult::Fail
+                    });
                 }
                 let health = player.health()?;
                 let max = player.max_health()?;
@@ -191,6 +243,11 @@ pub(super) fn register() -> Result<(), RegistrationError> {
             })
             .sound(BlockSound::Glass),
     )?;
+    BlockLookup::parse(POWER)?.register_for(brick, |request| match request.side {
+        Some(Direction::Down) => None,
+        None => Some(i32::MIN),
+        _ => Some(request.position.y),
+    })?;
     brick.register_item(|| Item::new().creative_tab(CreativeTab::BUILDING_BLOCKS))?;
     MobKey::parse("rustfabric_lifecycle:sentinel")
         .unwrap()
@@ -241,6 +298,20 @@ pub(super) fn register() -> Result<(), RegistrationError> {
             ),
         )
         .expect("register glider");
+    let signal = EntityLookup::parse(POWER)?;
+    signal.register_for(glider, |request| {
+        (request.side == Some(Direction::North)).then_some(request.id)
+    })?;
+    let external = EntityLookup::parse(EXTERNAL)?;
+    fabric::event::PlayerPickItemEvents::ENTITY.register_local(move |player, entity, include| {
+        if !include
+            && signal.find(entity, Some(Direction::North))?.is_some()
+            && external.find(entity, Some(Direction::East))? == Some(i32::MAX)
+        {
+            return player.main_hand_item().map(Some);
+        }
+        Ok(None)
+    });
     ItemKey::parse("rustfabric_lifecycle:glider_spawn_egg")?
         .register(|| Item::new().spawn_egg(glider))?;
     MenuKey::parse(TRAY)?.register(SimpleMenu::new(2, "Rust tray"))?;
@@ -259,6 +330,20 @@ pub(super) fn register() -> Result<(), RegistrationError> {
             .on_use(use_gem)
             .creative_tab(CreativeTab::INGREDIENTS)
     })?;
+    let plain = ItemKey::parse("rustfabric_lifecycle:plain")?;
+    let water = FluidKey::parse("minecraft:water")?;
+    let large = fabric::content::fluid::ItemFluid::register(plain, gem, water, BUCKET)?;
+    let small = fabric::content::fluid::ItemFluid::register(
+        plain,
+        ItemKey::parse("rustfabric_lifecycle:beacon_brick")?,
+        water,
+        BUCKET / 3,
+    )?;
+    let listeners = fabric::event::FluidStorage::GENERAL_COMBINED_PROVIDER;
+    listeners.register(|_context| Ok(None));
+    listeners.register(move |_context| Ok(Some(large)));
+    listeners.register(move |_context| Ok(Some(small)));
+    listeners.register(move |_context| Ok(Some(large)));
     assert_eq!(gem.register(Item::new), Err(RegistrationError::Duplicate));
     ItemKey::parse("rustfabric_lifecycle:tool")?.register(|| {
         Item::new()

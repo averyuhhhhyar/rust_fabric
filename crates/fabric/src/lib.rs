@@ -100,8 +100,17 @@ pub mod minecraft {
     pub use fabric_bindings::{
         CommandBuildContext, CommandSelection, FeatureFlagSet, ServerCommandDispatcher,
     };
+    pub use fabric_bindings::{EntityType, HitResult, TooltipComponent};
+    pub use fabric_bindings::{FluidState, LevelAccessor};
     pub mod client {
         pub use fabric_bindings::ClientCommandDispatcher;
+        pub use fabric_bindings::{
+            AvatarRenderState, BlockModelBuilder, BlockOutlineRenderState, Camera,
+            ClientTooltipComponent, DeltaTracker, EntityRendererContext, Font,
+            GuiGraphicsExtractor, LevelExtractionContext, LevelRenderPassRenderContext,
+            LevelRenderState, LevelSubmitContext, LevelTerrainRenderContext,
+            LevelTranslucentRenderContext, LivingEntityRenderer, RenderLayerRegistration,
+        };
         pub use fabric_bindings::{
             ClientConfigurationPacketListenerImpl, ClientHandshakePacketListenerImpl, ClientLevel,
             ClientLevelData, ClientPacketListener, IntegratedServer, LocalPlayer, Minecraft,
@@ -116,6 +125,12 @@ pub mod minecraft {
     }
 }
 pub mod client {
+    /// First client tooltip returned by a callback wins. Text uses Minecraft's
+    /// visual ordering. Custom components stay within their original frame.
+    pub enum Tooltip<'frame, 'local> {
+        Text(String),
+        Custom(fabric_bindings::ClientTooltipComponent<'frame, 'local>),
+    }
     pub mod keys;
     pub mod sections;
     pub mod ui;
@@ -212,6 +227,20 @@ pub mod event {
         Action, Captured, EventResult, Guarded, HeldItems, Snapshot, SnapshotTick, Tick, TriState,
         filter,
     };
+    pub use crate::events::{
+        FluidContainer, PermissionKey, PermissionKind, PermissionSubject, PermissionValue,
+        SubjectKind,
+    };
+}
+/// Fabric data-loading callbacks. Views are borrowed from the invocation.
+/// A replacement of `None` leaves the decision to later listeners.
+pub mod data {
+    pub use fabric_bindings::{
+        Advancement, AdvancementBuilder, AdvancementHolder, AdvancementRegistry, AdvancementSource,
+        DimensionHolder, DynamicRegistryView, EnvironmentAttributeMap, EnvironmentAttributes,
+        Identifier, LookupProvider, LootContext, LootDrops, LootTable, LootTableBuilder,
+        LootTableHolder, LootTableRegistry, LootTableSource, ResourceManager, SynchronizedRecipes,
+    };
 }
 pub mod networking {
     pub use fabric_bindings::{
@@ -243,6 +272,8 @@ pub mod __private {
     fabric_bindings::if_content_block_tick! { pub use crate::content::tick_block; }
     fabric_bindings::if_content_block_use! { pub use crate::content::use_block; }
     fabric_bindings::if_content_item_use! { pub use crate::content::use_item; }
+    pub use crate::content::fluid::item_fluids as content_item_fluids;
+    pub use crate::content::lookup as content_lookup;
     pub use crate::content::mob::{
         check_spawn as mob_predicate, create as create_mob, definitions as content_mobs,
         dispatch as mob_goal,
@@ -258,6 +289,8 @@ pub mod __private {
     pub use crate::server::commands::dispatch as dispatch_command;
     pub use crate::server::play::dispatch as dispatch_play;
     pub use fabric_bindings::if_client_keys;
+    pub use fabric_bindings::if_content_item_fluids;
+    pub use fabric_bindings::if_content_providers;
     pub use fabric_bindings::{
         SELECTION, export_dispatch, omitted, package_data, retains_reflection,
     };

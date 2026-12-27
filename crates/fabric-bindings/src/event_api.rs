@@ -272,6 +272,117 @@ pub mod client {
         fabric_bindings::Component < 'frame, 'local >] => object_arg!(args, 0usize,
         Component)
     );
+    event_api!(
+        LevelExtractionEventsAfterBlockOutlineExtraction, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::LevelExtractionContext < 'frame, 'local >] => object_arg!(args,
+        0usize, LevelExtractionContext), arg1 : [Option < & fabric_bindings::HitResult <
+        'frame, 'local >>] => optional_arg!(args, 1usize, HitResult)
+    );
+    event_api!(
+        LevelExtractionEventsEndExtraction, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::LevelExtractionContext < 'frame, 'local >] => object_arg!(args,
+        0usize, LevelExtractionContext)
+    );
+    event_api!(
+        LevelRenderEventsBeforeBlockOutline, [bool], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::LevelSubmitContext < 'frame, 'local >] => object_arg!(args,
+        0usize, LevelSubmitContext), arg1 : [& fabric_bindings::BlockOutlineRenderState <
+        'frame, 'local >] => object_arg!(args, 1usize, BlockOutlineRenderState)
+    );
+    event_api!(
+        LevelRenderEventsBeforeGizmos, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::LevelSubmitContext < 'frame, 'local >] => object_arg!(args,
+        0usize, LevelSubmitContext)
+    );
+    event_api!(
+        LevelRenderEventsBeforeRenderPass, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::LevelTerrainRenderContext < 'frame, 'local >] =>
+        object_arg!(args, 0usize, LevelTerrainRenderContext)
+    );
+    event_api!(
+        LevelRenderEventsStartMain, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::LevelRenderPassRenderContext < 'frame, 'local >] =>
+        object_arg!(args, 0usize, LevelRenderPassRenderContext)
+    );
+    event_api!(
+        LevelRenderEventsAfterTranslucentFeatures, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::LevelTranslucentRenderContext < 'frame, 'local >] =>
+        object_arg!(args, 0usize, LevelTranslucentRenderContext)
+    );
+    event_api!(
+        LivingEntityFeatureRenderEventsAllowCapeRender, [bool], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::AvatarRenderState < 'frame, 'local >] => object_arg!(args,
+        0usize, AvatarRenderState)
+    );
+    event_api!(
+        BuiltInBlockModelsCallbackEvent, [()], shared, [Send, Sync],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::BlockModelBuilder < 'frame, 'local >] => object_arg!(args,
+        0usize, BlockModelBuilder)
+    );
+    event_api!(
+        ClientTooltipComponentCallbackEvent, [Option < crate ::client::Tooltip < 'frame,
+        'local >>], client, [], ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame,
+        'local], arg0 : [& fabric_bindings::TooltipComponent < 'frame, 'local >] =>
+        object_arg!(args, 0usize, TooltipComponent)
+    );
+    event_api!(
+        ExtractItemDecorationsCallbackEvent, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::GuiGraphicsExtractor < 'frame, 'local >] => object_arg!(args,
+        0usize, GuiGraphicsExtractor), arg1 : [& fabric_bindings::Font < 'frame, 'local
+        >] => object_arg!(args, 1usize, Font), arg2 : [& fabric_bindings::ItemStack <
+        'frame, 'local >] => object_arg!(args, 2usize, ItemStack), arg3 : [i32] => args
+        .scalars[0usize] as i32, arg4 : [i32] => args.scalars[1usize] as i32
+    );
+    event_api!(
+        InvalidateRenderStateCallbackEvent, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local],
+    );
+    event_api!(
+        LivingEntityRenderLayerRegistrationCallbackEvent, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::EntityType < 'frame, 'local >] => object_arg!(args, 0usize,
+        EntityType), arg1 : [& fabric_bindings::LivingEntityRenderer < 'frame, 'local >]
+        => object_arg!(args, 1usize, LivingEntityRenderer), arg2 : [&
+        fabric_bindings::RenderLayerRegistration < 'frame, 'local >] => object_arg!(args,
+        2usize, RenderLayerRegistration), arg3 : [&
+        fabric_bindings::EntityRendererContext < 'frame, 'local >] => object_arg!(args,
+        3usize, EntityRendererContext)
+    );
+    event_api!(
+        ParticleRenderEventsAllowTerrainParticleTint, [bool], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::BlockState < 'frame, 'local >] => object_arg!(args, 0usize,
+        BlockState), arg1 : [& fabric_bindings::ClientLevel < 'frame, 'local >] =>
+        object_arg!(args, 1usize, ClientLevel), arg2 : [& fabric_bindings::BlockPos <
+        'frame, 'local >] => object_arg!(args, 2usize, BlockPos)
+    );
+    event_api!(
+        ClientRecipeSynchronizedEventEvent, [()], client, [],
+        ClientLifecycleEvents::CLIENT_STOPPING, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Minecraft < 'frame, 'local >] => object_arg!(args, 0usize,
+        Minecraft), arg1 : [& fabric_bindings::SynchronizedRecipes < 'frame, 'local >] =>
+        object_arg!(args, 1usize, SynchronizedRecipes)
+    );
+    pub struct BuiltInBlockModelsCallback;
+    impl BuiltInBlockModelsCallback {
+        ///net.fabricmc.fabric.api.client.rendering.v1.BuiltInBlockModelsCallback.EVENT from fabric-rendering-v1. Callback arguments are `builder`. Policy is `Ordered`. Runs synchronously on the resource preparation worker. Use Send Rust state only. Access to Java objects is disabled.
+        pub const EVENT: BuiltInBlockModelsCallbackEvent = BuiltInBlockModelsCallbackEvent(
+            Key::new(
+                178i32,
+                "__rustfabric_use_v2[event.BuiltInBlockModelsCallback.EVENT]__",
+            ),
+        );
+    }
     pub struct ClientBlockEntityEvents;
     impl ClientBlockEntityEvents {
         ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientBlockEntityEvents.BLOCK_ENTITY_LOAD from fabric-lifecycle-events-v1. Callback arguments are `blockEntity`, `level`. Policy is `Notify`.
@@ -602,6 +713,16 @@ pub mod client {
             ),
         );
     }
+    pub struct ClientRecipeSynchronizedEvent;
+    impl ClientRecipeSynchronizedEvent {
+        ///net.fabricmc.fabric.api.client.recipe.v1.sync.ClientRecipeSynchronizedEvent.EVENT from fabric-recipe-api-v1. Callback arguments are `client`, `recipes`. Policy is `Ordered`.
+        pub const EVENT: ClientRecipeSynchronizedEventEvent = ClientRecipeSynchronizedEventEvent(
+            Key::new(
+                188i32,
+                "__rustfabric_use_v2[event.ClientRecipeSynchronizedEvent.EVENT]__",
+            ),
+        );
+    }
     pub struct ClientSendMessageEvents;
     impl ClientSendMessageEvents {
         ///net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents.ALLOW_CHAT from fabric-message-api-v1. Callback arguments are `message`. Policy is `StopOnFalse`.
@@ -669,11 +790,173 @@ pub mod client {
         ///net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_LEVEL_TICK from fabric-lifecycle-events-v1. Callback arguments are `level`. Policy is `Notify`.
         pub const END_LEVEL_TICK: tick::Tick<40i32, ClientTickEventsStartLevelTick> = tick::Tick::new();
     }
+    pub struct ClientTooltipComponentCallback;
+    impl ClientTooltipComponentCallback {
+        ///net.fabricmc.fabric.api.client.rendering.v1.ClientTooltipComponentCallback.EVENT from fabric-rendering-v1. Callback arguments are `component`. Policy is `FirstTooltip`. Synchronous, on the Minecraft client thread only.
+        pub const EVENT: ClientTooltipComponentCallbackEvent = ClientTooltipComponentCallbackEvent(
+            Key::new(
+                179i32,
+                "__rustfabric_use_v2[event.ClientTooltipComponentCallback.EVENT]__",
+            ),
+        );
+    }
+    pub struct ExtractItemDecorationsCallback;
+    impl ExtractItemDecorationsCallback {
+        ///net.fabricmc.fabric.api.client.rendering.v1.ExtractItemDecorationsCallback.EVENT from fabric-rendering-v1. Callback arguments are `graphics`, `font`, `stack`, `x`, `y`. Policy is `Ordered`. Synchronous, on the Minecraft client thread only.
+        pub const EVENT: ExtractItemDecorationsCallbackEvent = ExtractItemDecorationsCallbackEvent(
+            Key::new(
+                180i32,
+                "__rustfabric_use_v2[event.ExtractItemDecorationsCallback.EVENT]__",
+            ),
+        );
+    }
+    pub struct InvalidateRenderStateCallback;
+    impl InvalidateRenderStateCallback {
+        ///net.fabricmc.fabric.api.client.rendering.v1.InvalidateRenderStateCallback.EVENT from fabric-rendering-v1. Callback arguments are . Policy is `Ordered`. Synchronous, on the Minecraft client thread only.
+        pub const EVENT: InvalidateRenderStateCallbackEvent = InvalidateRenderStateCallbackEvent(
+            Key::new(
+                181i32,
+                "__rustfabric_use_v2[event.InvalidateRenderStateCallback.EVENT]__",
+            ),
+        );
+    }
     pub struct ItemTooltipCallback;
     impl ItemTooltipCallback {
         ///net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback.EVENT from fabric-item-api-v1. Callback arguments are `stack`, `tooltipContext`, `tooltipFlag`, `lines`. Policy is `Ordered`.
         pub const EVENT: ItemTooltipCallbackEvent = ItemTooltipCallbackEvent(
             Key::new(149i32, "__rustfabric_use_v2[event.ItemTooltipCallback.EVENT]__"),
+        );
+    }
+    pub struct LevelExtractionEvents;
+    impl LevelExtractionEvents {
+        ///net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents.AFTER_BLOCK_OUTLINE_EXTRACTION from fabric-rendering-v1. Callback arguments are `context`, `result`. Policy is `Ordered`. Synchronous, on the Minecraft client thread only.
+        pub const AFTER_BLOCK_OUTLINE_EXTRACTION: LevelExtractionEventsAfterBlockOutlineExtraction = LevelExtractionEventsAfterBlockOutlineExtraction(
+            Key::new(
+                163i32,
+                "__rustfabric_use_v2[event.LevelExtractionEvents.AFTER_BLOCK_OUTLINE_EXTRACTION]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents.END_EXTRACTION from fabric-rendering-v1. Callback arguments are `context`. Policy is `Ordered`. Synchronous, on the Minecraft client thread only.
+        pub const END_EXTRACTION: LevelExtractionEventsEndExtraction = LevelExtractionEventsEndExtraction(
+            Key::new(
+                164i32,
+                "__rustfabric_use_v2[event.LevelExtractionEvents.END_EXTRACTION]__",
+            ),
+        );
+    }
+    pub struct LevelRenderEvents;
+    impl LevelRenderEvents {
+        ///Alias of [`LevelExtractionEvents::AFTER_BLOCK_OUTLINE_EXTRACTION`]. Both fields share one ordered listener list.
+        pub const AFTER_BLOCK_OUTLINE_EXTRACTION: LevelExtractionEventsAfterBlockOutlineExtraction = LevelExtractionEvents::AFTER_BLOCK_OUTLINE_EXTRACTION;
+        ///Alias of [`LevelExtractionEvents::END_EXTRACTION`]. Both fields share one ordered listener list.
+        pub const END_EXTRACTION: LevelExtractionEventsEndExtraction = LevelExtractionEvents::END_EXTRACTION;
+        ///net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.BEFORE_BLOCK_OUTLINE from fabric-rendering-v1. Callback arguments are `context`, `outlineRenderState`. Policy is `AllTrue`. Synchronous, on the Minecraft client thread only.
+        pub const BEFORE_BLOCK_OUTLINE: LevelRenderEventsBeforeBlockOutline = LevelRenderEventsBeforeBlockOutline(
+            Key::new(
+                165i32,
+                "__rustfabric_use_v2[event.LevelRenderEvents.BEFORE_BLOCK_OUTLINE]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.BEFORE_GIZMOS from fabric-rendering-v1. Callback arguments are `context`. Policy is `Ordered`. Synchronous, on the Minecraft client thread only.
+        pub const BEFORE_GIZMOS: LevelRenderEventsBeforeGizmos = LevelRenderEventsBeforeGizmos(
+            Key::new(
+                166i32,
+                "__rustfabric_use_v2[event.LevelRenderEvents.BEFORE_GIZMOS]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS from fabric-rendering-v1. Callback arguments are `context`. Policy is `Ordered`. Synchronous, on the Minecraft client thread only.
+        pub const COLLECT_SUBMITS: LevelRenderEventsBeforeGizmos = LevelRenderEventsBeforeGizmos(
+            Key::new(
+                167i32,
+                "__rustfabric_use_v2[event.LevelRenderEvents.COLLECT_SUBMITS]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.BEFORE_RENDER_PASS from fabric-rendering-v1. Callback arguments are `context`. Policy is `Ordered`. Synchronous, on the Minecraft client thread only.
+        pub const BEFORE_RENDER_PASS: LevelRenderEventsBeforeRenderPass = LevelRenderEventsBeforeRenderPass(
+            Key::new(
+                168i32,
+                "__rustfabric_use_v2[event.LevelRenderEvents.BEFORE_RENDER_PASS]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.START_MAIN from fabric-rendering-v1. Callback arguments are `context`. Policy is `Ordered`. Synchronous, on the Minecraft client thread only.
+        pub const START_MAIN: LevelRenderEventsStartMain = LevelRenderEventsStartMain(
+            Key::new(169i32, "__rustfabric_use_v2[event.LevelRenderEvents.START_MAIN]__"),
+        );
+        ///net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.AFTER_OPAQUE_TERRAIN from fabric-rendering-v1. Callback arguments are `context`. Policy is `Ordered`. Synchronous, on the Minecraft client thread only.
+        pub const AFTER_OPAQUE_TERRAIN: LevelRenderEventsStartMain = LevelRenderEventsStartMain(
+            Key::new(
+                170i32,
+                "__rustfabric_use_v2[event.LevelRenderEvents.AFTER_OPAQUE_TERRAIN]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.AFTER_SOLID_FEATURES from fabric-rendering-v1. Callback arguments are `context`. Policy is `Ordered`. Synchronous, on the Minecraft client thread only.
+        pub const AFTER_SOLID_FEATURES: LevelRenderEventsStartMain = LevelRenderEventsStartMain(
+            Key::new(
+                171i32,
+                "__rustfabric_use_v2[event.LevelRenderEvents.AFTER_SOLID_FEATURES]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES from fabric-rendering-v1. Callback arguments are `context`. Policy is `Ordered`. Synchronous, on the Minecraft client thread only.
+        pub const AFTER_TRANSLUCENT_FEATURES: LevelRenderEventsAfterTranslucentFeatures = LevelRenderEventsAfterTranslucentFeatures(
+            Key::new(
+                172i32,
+                "__rustfabric_use_v2[event.LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.BEFORE_TRANSLUCENT_TERRAIN from fabric-rendering-v1. Callback arguments are `context`. Policy is `Ordered`. Synchronous, on the Minecraft client thread only.
+        pub const BEFORE_TRANSLUCENT_TERRAIN: LevelRenderEventsAfterTranslucentFeatures = LevelRenderEventsAfterTranslucentFeatures(
+            Key::new(
+                173i32,
+                "__rustfabric_use_v2[event.LevelRenderEvents.BEFORE_TRANSLUCENT_TERRAIN]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.AFTER_TRANSLUCENT_TERRAIN from fabric-rendering-v1. Callback arguments are `context`. Policy is `Ordered`. Synchronous, on the Minecraft client thread only.
+        pub const AFTER_TRANSLUCENT_TERRAIN: LevelRenderEventsAfterTranslucentFeatures = LevelRenderEventsAfterTranslucentFeatures(
+            Key::new(
+                174i32,
+                "__rustfabric_use_v2[event.LevelRenderEvents.AFTER_TRANSLUCENT_TERRAIN]__",
+            ),
+        );
+        ///net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.END_MAIN from fabric-rendering-v1. Callback arguments are `context`. Policy is `Ordered`. Synchronous, on the Minecraft client thread only.
+        pub const END_MAIN: LevelRenderEventsStartMain = LevelRenderEventsStartMain(
+            Key::new(175i32, "__rustfabric_use_v2[event.LevelRenderEvents.END_MAIN]__"),
+        );
+        ///net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.AFTER_RENDER_PASS from fabric-rendering-v1. Callback arguments are `context`. Policy is `Ordered`. Synchronous, on the Minecraft client thread only.
+        pub const AFTER_RENDER_PASS: LevelRenderEventsBeforeRenderPass = LevelRenderEventsBeforeRenderPass(
+            Key::new(
+                176i32,
+                "__rustfabric_use_v2[event.LevelRenderEvents.AFTER_RENDER_PASS]__",
+            ),
+        );
+    }
+    pub struct LivingEntityFeatureRenderEvents;
+    impl LivingEntityFeatureRenderEvents {
+        ///net.fabricmc.fabric.api.client.rendering.v1.LivingEntityFeatureRenderEvents.ALLOW_CAPE_RENDER from fabric-rendering-v1. Callback arguments are `state`. Policy is `StopOnFalse`. Synchronous, on the Minecraft client thread only.
+        pub const ALLOW_CAPE_RENDER: LivingEntityFeatureRenderEventsAllowCapeRender = LivingEntityFeatureRenderEventsAllowCapeRender(
+            Key::new(
+                177i32,
+                "__rustfabric_use_v2[event.LivingEntityFeatureRenderEvents.ALLOW_CAPE_RENDER]__",
+            ),
+        );
+    }
+    pub struct LivingEntityRenderLayerRegistrationCallback;
+    impl LivingEntityRenderLayerRegistrationCallback {
+        ///net.fabricmc.fabric.api.client.rendering.v1.LivingEntityRenderLayerRegistrationCallback.EVENT from fabric-rendering-v1. Callback arguments are `entityType`, `entityRenderer`, `registrationHelper`, `context`. Policy is `Ordered`. Synchronous, on the Minecraft client thread only.
+        pub const EVENT: LivingEntityRenderLayerRegistrationCallbackEvent = LivingEntityRenderLayerRegistrationCallbackEvent(
+            Key::new(
+                182i32,
+                "__rustfabric_use_v2[event.LivingEntityRenderLayerRegistrationCallback.EVENT]__",
+            ),
+        );
+    }
+    pub struct ParticleRenderEvents;
+    impl ParticleRenderEvents {
+        ///net.fabricmc.fabric.api.client.particle.v1.ParticleRenderEvents.ALLOW_TERRAIN_PARTICLE_TINT from fabric-particles-v1. Callback arguments are `state`, `level`, `pos`. Policy is `StopOnFalse`.
+        pub const ALLOW_TERRAIN_PARTICLE_TINT: ParticleRenderEventsAllowTerrainParticleTint = ParticleRenderEventsAllowTerrainParticleTint(
+            Key::new(
+                187i32,
+                "__rustfabric_use_v2[event.ParticleRenderEvents.ALLOW_TERRAIN_PARTICLE_TINT]__",
+            ),
         );
     }
     pub struct ScreenEvents;
@@ -1464,6 +1747,115 @@ pub mod server {
         ServerPlayer), arg1 : [& fabric_bindings::Component < 'frame, 'local >] =>
         object_arg!(args, 1usize, Component)
     );
+    event_api!(
+        AdvancementEventsAllLoaded, [()], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ResourceManager < 'frame, 'local >] => object_arg!(args, 0usize,
+        ResourceManager), arg1 : [& fabric_bindings::AdvancementRegistry < 'frame, 'local
+        >] => object_arg!(args, 1usize, AdvancementRegistry), arg2 : [&
+        fabric_bindings::LookupProvider < 'frame, 'local >] => object_arg!(args, 2usize,
+        LookupProvider)
+    );
+    event_api!(
+        AdvancementEventsModify, [()], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::Identifier < 'frame, 'local >] => object_arg!(args, 0usize,
+        Identifier), arg1 : [& fabric_bindings::AdvancementBuilder < 'frame, 'local >] =>
+        object_arg!(args, 1usize, AdvancementBuilder), arg2 :
+        [fabric_bindings::AdvancementSource] =>
+        fabric_bindings::AdvancementSource::from_ordinal(args.scalars[0usize] as i32),
+        arg3 : [& fabric_bindings::LookupProvider < 'frame, 'local >] =>
+        object_arg!(args, 2usize, LookupProvider)
+    );
+    event_api!(
+        AdvancementEventsReplace, [Option < fabric_bindings::Advancement < 'frame, 'local
+        >>], shared, [Send, Sync], ServerLifecycleEvents::SERVER_STOPPED, args, ['frame,
+        'local], arg0 : [& fabric_bindings::Identifier < 'frame, 'local >] =>
+        object_arg!(args, 0usize, Identifier), arg1 : [& fabric_bindings::Advancement <
+        'frame, 'local >] => object_arg!(args, 1usize, Advancement), arg2 :
+        [fabric_bindings::AdvancementSource] =>
+        fabric_bindings::AdvancementSource::from_ordinal(args.scalars[0usize] as i32),
+        arg3 : [& fabric_bindings::LookupProvider < 'frame, 'local >] =>
+        object_arg!(args, 2usize, LookupProvider)
+    );
+    event_api!(
+        FluidFlowEventsAllow, [bool], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::FluidState < 'frame, 'local >] => object_arg!(args, 0usize,
+        FluidState), arg1 : [& fabric_bindings::LevelAccessor < 'frame, 'local >] =>
+        object_arg!(args, 1usize, LevelAccessor), arg2 : [& fabric_bindings::BlockPos <
+        'frame, 'local >] => object_arg!(args, 2usize, BlockPos)
+    );
+    event_api!(
+        DimensionEventsModifyAttributes, [()], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::DimensionHolder < 'frame, 'local >] => object_arg!(args, 0usize,
+        DimensionHolder), arg1 : [& fabric_bindings::EnvironmentAttributes < 'frame,
+        'local >] => object_arg!(args, 1usize, EnvironmentAttributes), arg2 : [&
+        fabric_bindings::LookupProvider < 'frame, 'local >] => object_arg!(args, 2usize,
+        LookupProvider)
+    );
+    event_api!(
+        DynamicRegistrySetupCallbackEvent, [()], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::DynamicRegistryView < 'frame, 'local >] => object_arg!(args,
+        0usize, DynamicRegistryView)
+    );
+    event_api!(
+        LootTableEventsAllLoaded, [()], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ResourceManager < 'frame, 'local >] => object_arg!(args, 0usize,
+        ResourceManager), arg1 : [& fabric_bindings::LootTableRegistry < 'frame, 'local
+        >] => object_arg!(args, 1usize, LootTableRegistry)
+    );
+    event_api!(
+        LootTableEventsModify, [()], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::ResourceKey < 'frame, 'local >] => object_arg!(args, 0usize,
+        ResourceKey), arg1 : [& fabric_bindings::LootTableBuilder < 'frame, 'local >] =>
+        object_arg!(args, 1usize, LootTableBuilder), arg2 :
+        [fabric_bindings::LootTableSource] =>
+        fabric_bindings::LootTableSource::from_ordinal(args.scalars[0usize] as i32), arg3
+        : [& fabric_bindings::LookupProvider < 'frame, 'local >] => object_arg!(args,
+        2usize, LookupProvider)
+    );
+    event_api!(
+        LootTableEventsModifyDrops, [()], shared, [Send, Sync],
+        ServerLifecycleEvents::SERVER_STOPPED, args, ['frame, 'local], arg0 : [&
+        fabric_bindings::LootTableHolder < 'frame, 'local >] => object_arg!(args, 0usize,
+        LootTableHolder), arg1 : [& fabric_bindings::LootContext < 'frame, 'local >] =>
+        object_arg!(args, 1usize, LootContext), arg2 : [& fabric_bindings::LootDrops <
+        'frame, 'local >] => object_arg!(args, 2usize, LootDrops)
+    );
+    event_api!(
+        LootTableEventsReplace, [Option < fabric_bindings::LootTable < 'frame, 'local
+        >>], shared, [Send, Sync], ServerLifecycleEvents::SERVER_STOPPED, args, ['frame,
+        'local], arg0 : [& fabric_bindings::ResourceKey < 'frame, 'local >] =>
+        object_arg!(args, 0usize, ResourceKey), arg1 : [& fabric_bindings::LootTable <
+        'frame, 'local >] => object_arg!(args, 1usize, LootTable), arg2 :
+        [fabric_bindings::LootTableSource] =>
+        fabric_bindings::LootTableSource::from_ordinal(args.scalars[0usize] as i32), arg3
+        : [& fabric_bindings::LookupProvider < 'frame, 'local >] => object_arg!(args,
+        2usize, LookupProvider)
+    );
+    pub use super::permissions::PermissionChecks;
+    pub use super::permissions::OfflinePlayers;
+    pub use super::offers::FluidProviders;
+    pub struct AdvancementEvents;
+    impl AdvancementEvents {
+        ///net.fabricmc.fabric.api.advancement.v1.AdvancementEvents.ALL_LOADED from fabric-advancement-api-v1. Callback arguments are `resourceManager`, `advancementRegistry`, `registries`. Policy is `Ordered`.
+        pub const ALL_LOADED: AdvancementEventsAllLoaded = AdvancementEventsAllLoaded(
+            Key::new(183i32, "__rustfabric_use_v2[event.AdvancementEvents.ALL_LOADED]__"),
+        );
+        ///net.fabricmc.fabric.api.advancement.v1.AdvancementEvents.MODIFY from fabric-advancement-api-v1. Callback arguments are `id`, `builder`, `source`, `registries`. Policy is `Ordered`.
+        pub const MODIFY: AdvancementEventsModify = AdvancementEventsModify(
+            Key::new(184i32, "__rustfabric_use_v2[event.AdvancementEvents.MODIFY]__"),
+        );
+        ///net.fabricmc.fabric.api.advancement.v1.AdvancementEvents.REPLACE from fabric-advancement-api-v1. Callback arguments are `id`, `original`, `source`, `registries`. Policy is `FirstAdvancement`.
+        pub const REPLACE: AdvancementEventsReplace = AdvancementEventsReplace(
+            Key::new(185i32, "__rustfabric_use_v2[event.AdvancementEvents.REPLACE]__"),
+        );
+    }
     pub struct AttackBlockCallback;
     impl AttackBlockCallback {
         ///net.fabricmc.fabric.api.event.player.AttackBlockCallback.EVENT from fabric-events-interaction-v0. Callback arguments are `player`, `level`, `hand`, `pos`, `direction`. Policy is `FirstNonPass`.
@@ -1566,6 +1958,26 @@ pub mod server {
             Key::new(
                 150i32,
                 "__rustfabric_use_v2[event.DefaultItemComponentEvents.MODIFY]__",
+            ),
+        );
+    }
+    pub struct DimensionEvents;
+    impl DimensionEvents {
+        ///net.fabricmc.fabric.api.dimension.v1.DimensionEvents.MODIFY_ATTRIBUTES from fabric-dimensions-v1. Callback arguments are `dimension`, `attributes`, `registries`. Policy is `Ordered`.
+        pub const MODIFY_ATTRIBUTES: DimensionEventsModifyAttributes = DimensionEventsModifyAttributes(
+            Key::new(
+                189i32,
+                "__rustfabric_use_v2[event.DimensionEvents.MODIFY_ATTRIBUTES]__",
+            ),
+        );
+    }
+    pub struct DynamicRegistrySetupCallback;
+    impl DynamicRegistrySetupCallback {
+        ///net.fabricmc.fabric.api.event.registry.DynamicRegistrySetupCallback.EVENT from fabric-registry-sync-v0. Callback arguments are `registryView`. Policy is `Ordered`.
+        pub const EVENT: DynamicRegistrySetupCallbackEvent = DynamicRegistrySetupCallbackEvent(
+            Key::new(
+                190i32,
+                "__rustfabric_use_v2[event.DynamicRegistrySetupCallback.EVENT]__",
             ),
         );
     }
@@ -1698,6 +2110,23 @@ pub mod server {
             ),
         );
     }
+    pub struct FluidFlowEvents;
+    impl FluidFlowEvents {
+        ///net.fabricmc.fabric.api.block.v1.FluidFlowEvents.ALLOW from fabric-block-api-v1. Callback arguments are `fluid`, `level`, `fluidPosition`. Policy is `StopOnFalse`.
+        pub const ALLOW: FluidFlowEventsAllow = FluidFlowEventsAllow(
+            Key::new(186i32, "__rustfabric_use_v2[event.FluidFlowEvents.ALLOW]__"),
+        );
+    }
+    pub struct FluidStorage;
+    impl FluidStorage {
+        ///net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.GENERAL_COMBINED_PROVIDER from fabric-transfer-api-v1. Callback arguments are `item`. Policy is `CombinedFluids`.
+        pub const GENERAL_COMBINED_PROVIDER: FluidProviders = FluidProviders(
+            Key::new(
+                197i32,
+                "__rustfabric_use_v2[event.FluidStorage.GENERAL_COMBINED_PROVIDER]__",
+            ),
+        );
+    }
     pub struct ItemClickBehaviorCallback;
     impl ItemClickBehaviorCallback {
         ///net.fabricmc.fabric.api.item.v1.ItemClickBehaviorCallback.EVENT from fabric-item-api-v1. Callback arguments are `hoveredItem`, `hoveredSlot`, `itemHeldByCursor`, `slotHeldByCursor`, `clickAction`, `player`. Policy is `FirstEventResult`.
@@ -1717,6 +2146,39 @@ pub mod server {
         ///net.fabricmc.fabric.api.event.player.ItemEvents.USE from fabric-events-interaction-v0. Callback arguments are `level`, `player`, `interactionHand`. Policy is `FirstNonNull`.
         pub const USE: ItemEventsUse = ItemEventsUse(
             Key::new(111i32, "__rustfabric_use_v2[event.ItemEvents.USE]__"),
+        );
+    }
+    pub struct LootTableEvents;
+    impl LootTableEvents {
+        ///net.fabricmc.fabric.api.loot.v3.LootTableEvents.ALL_LOADED from fabric-loot-api-v3. Callback arguments are `resourceManager`, `lootRegistry`. Policy is `Ordered`.
+        pub const ALL_LOADED: LootTableEventsAllLoaded = LootTableEventsAllLoaded(
+            Key::new(191i32, "__rustfabric_use_v2[event.LootTableEvents.ALL_LOADED]__"),
+        );
+        ///net.fabricmc.fabric.api.loot.v3.LootTableEvents.MODIFY from fabric-loot-api-v3. Callback arguments are `key`, `tableBuilder`, `source`, `holder`. Policy is `Ordered`.
+        pub const MODIFY: LootTableEventsModify = LootTableEventsModify(
+            Key::new(192i32, "__rustfabric_use_v2[event.LootTableEvents.MODIFY]__"),
+        );
+        ///net.fabricmc.fabric.api.loot.v3.LootTableEvents.MODIFY_DROPS from fabric-loot-api-v3. Callback arguments are `holder`, `context`, `drops`. Policy is `Ordered`.
+        pub const MODIFY_DROPS: LootTableEventsModifyDrops = LootTableEventsModifyDrops(
+            Key::new(193i32, "__rustfabric_use_v2[event.LootTableEvents.MODIFY_DROPS]__"),
+        );
+        ///net.fabricmc.fabric.api.loot.v3.LootTableEvents.REPLACE from fabric-loot-api-v3. Callback arguments are `key`, `original`, `source`, `holder`. Policy is `FirstLootTable`.
+        pub const REPLACE: LootTableEventsReplace = LootTableEventsReplace(
+            Key::new(194i32, "__rustfabric_use_v2[event.LootTableEvents.REPLACE]__"),
+        );
+    }
+    pub struct PermissionEvents;
+    impl PermissionEvents {
+        ///net.fabricmc.fabric.api.permission.v1.PermissionEvents.ON_REQUEST from fabric-permission-api-v1. Callback arguments are `subject` and `permission`. Policy is `PermissionRequest`.
+        pub const ON_REQUEST: PermissionChecks = PermissionChecks(
+            Key::new(195i32, "__rustfabric_use_v2[event.PermissionEvents.ON_REQUEST]__"),
+        );
+        ///net.fabricmc.fabric.api.permission.v1.PermissionEvents.PREPARE_OFFLINE_PLAYER from fabric-permission-api-v1. Callback arguments are `subject`. Policy is `PrepareOffline`.
+        pub const PREPARE_OFFLINE_PLAYER: OfflinePlayers = OfflinePlayers(
+            Key::new(
+                196i32,
+                "__rustfabric_use_v2[event.PermissionEvents.PREPARE_OFFLINE_PLAYER]__",
+            ),
         );
     }
     pub struct PlayerBlockBreakEvents;

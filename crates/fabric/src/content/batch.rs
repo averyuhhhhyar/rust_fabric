@@ -49,12 +49,22 @@ impl Batch {
     }
 
     // Encode u16-length-prefixed names, then a format-specific text field
-    // (menus only) and one byte for the flags/row count. Check before mutation.
+    // (menus only), one byte for flags/row count, then optional opaque bytes.
     pub(super) fn push(
         &self,
         name: &str,
         text: Option<&str>,
         flags: u8,
+    ) -> Result<i32, RegistrationError> {
+        self.push_record(name, text, flags, &[])
+    }
+
+    pub(super) fn push_record(
+        &self,
+        name: &str,
+        text: Option<&str>,
+        flags: u8,
+        tail: &[u8],
     ) -> Result<i32, RegistrationError> {
         let mut phase = self.0.borrow_mut();
         let Phase::Registering {
@@ -77,7 +87,7 @@ impl Batch {
             return Err(RegistrationError::InvalidMenu);
         }
         let extras = text.map_or(0, |text| text.len() + 2);
-        if name.len() > (1usize << 16).saturating_sub(bytes.len() + extras + 3) {
+        if name.len() > (1usize << 16).saturating_sub(bytes.len() + extras + 3 + tail.len()) {
             return Err(RegistrationError::DescriptorFull);
         }
         let slot = names.len() as i32;
@@ -89,6 +99,7 @@ impl Batch {
             bytes.extend_from_slice(field.as_bytes());
         }
         bytes.push(flags);
+        bytes.extend_from_slice(tail);
         Ok(slot)
     }
 

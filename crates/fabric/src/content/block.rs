@@ -293,8 +293,11 @@ fn register(key: BlockKey<'_>, block: Block) -> Result<(), RegistrationError> {
         }
         block.validate()?;
         // u16 key length, ASCII key, flags, light, sound and optional strength and entity data.
-        let fixed =
-            5 + usize::from(block.strength.is_some()) * 8 + usize::from(block.entity.is_some()) * 4;
+        let tank = block.entity.and_then(|entity| entity.tank);
+        let fixed = 5
+            + usize::from(block.strength.is_some()) * 8
+            + usize::from(block.entity.is_some()) * 4
+            + usize::from(tank.is_some()) * 9;
         if name.len() > (1_usize << 16).saturating_sub(batch.bytes.len() + fixed) {
             return Err(RegistrationError::DescriptorFull);
         }
@@ -309,7 +312,8 @@ fn register(key: BlockKey<'_>, block: Block) -> Result<(), RegistrationError> {
             | (u8::from(block.no_occlusion) << 3)
             | (u8::from(block.on_use.is_some()) << 4)
             | (u8::from(block.entity.is_some()) << 5)
-            | (u8::from(block.entity.is_some_and(|entity| entity.tick.is_some())) << 6);
+            | (u8::from(block.entity.is_some_and(|entity| entity.tick.is_some())) << 6)
+            | (u8::from(tank.is_some()) << 7);
         if let Some(handler) = block.on_use {
             batch.handlers.uses.push(handler);
         }
@@ -322,6 +326,10 @@ fn register(key: BlockKey<'_>, block: Block) -> Result<(), RegistrationError> {
         }
         if let Some(entity) = block.entity {
             batch.bytes.extend(entity.initial.to_be_bytes());
+            if let Some(tank) = tank {
+                batch.bytes.extend(tank.capacity.to_be_bytes());
+                batch.bytes.push(tank.mask);
+            }
             if let Some(tick) = entity.tick {
                 batch.handlers.ticks.push(tick);
             }
@@ -330,15 +338,19 @@ fn register(key: BlockKey<'_>, block: Block) -> Result<(), RegistrationError> {
     })
 }
 
-fn register_item<'a>(
-    key: BlockKey<'a>,
-    factory: impl FnOnce() -> Item,
-) -> Result<ItemKey<'a>, RegistrationError> {
+pub(super) fn require_declared(key: BlockKey<'_>) -> Result<(), RegistrationError> {
     PHASE.with_borrow(|phase| match phase {
         Phase::Registering(batch) if batch.names.contains(key.as_str()) => Ok(()),
         Phase::Registering(_) => Err(RegistrationError::UnregisteredBlock),
         _ => Err(RegistrationError::OutsideInitializer),
-    })?;
+    })
+}
+
+fn register_item<'a>(
+    key: BlockKey<'a>,
+    factory: impl FnOnce() -> Item,
+) -> Result<ItemKey<'a>, RegistrationError> {
+    require_declared(key)?;
     // Release the block borrow before running the user's item factory.
     super::phase::register(key.0, || Item {
         block_item: true,
