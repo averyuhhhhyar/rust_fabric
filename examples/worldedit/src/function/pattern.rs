@@ -124,6 +124,12 @@ impl Pattern {
         })
     }
 
+    pub(crate) fn choose(choices: &mut [(f64, Pattern)], pick: f64) -> &mut Pattern {
+        let i = choices.partition_point(|(cumulative, _)| *cumulative <= pick);
+        let index = i.min(choices.len() - 1);
+        &mut choices[index].1
+    }
+
     pub fn sample(&mut self, at: Point) -> Sample<'_> {
         match self {
             Self::Block(block) => Sample::block(*block),
@@ -132,12 +138,7 @@ impl Pattern {
                 choices,
                 total,
                 noise,
-            } => {
-                let pick = noise.sample(*total);
-                let i = choices.partition_point(|(cumulative, _)| *cumulative <= pick);
-                let index = i.min(choices.len() - 1);
-                choices[index].1.sample(at)
-            }
+            } => Self::choose(choices, noise.sample(*total)).sample(at),
         }
     }
 }

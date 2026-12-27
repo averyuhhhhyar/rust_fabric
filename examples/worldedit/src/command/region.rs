@@ -3,6 +3,7 @@
 //! Selection edits from RegionCommands, including boundary traversal and
 //! EditSession's flood-based hollowing algorithm.
 pub(super) mod order;
+mod shell;
 mod spline;
 use super::{
     Arguments, Call,
@@ -54,10 +55,31 @@ pub(super) fn replace(call: &mut Call, args: &mut Arguments) -> Result<()> {
 pub(super) fn walls_faces(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let mut pattern = call.pattern(args)?;
     args.finish()?;
-    let region = call.region()?;
+    let selection = call.selection()?;
+    let region = selection.bounds;
     region.checked_len()?;
     let walls = call.literal == "/walls";
     let count = call.edit(|edit| {
+        if !selection.is_cuboid() {
+            // The parser creates a single level of random choices. Cache
+            // its draws and defer pure block/clipboard lookup to the write.
+            if let Pattern::Random {
+                choices,
+                total,
+                noise,
+            } = &mut pattern
+            {
+                return shell::visit(
+                    &selection,
+                    walls,
+                    Some(|_| noise.sample(*total)),
+                    |point, pick| edit.set_pattern(point, Pattern::choose(choices, pick), None),
+                );
+            }
+            return shell::visit(&selection, walls, None::<fn(Point) -> f64>, |point, _| {
+                edit.set_pattern(point, &mut pattern, None)
+            });
+        }
         // Each face is a separate cuboid. Edges and corners count more than once.
         for face in region.faces(walls) {
             edit.set_blocks(face, &mut pattern, None)?;
