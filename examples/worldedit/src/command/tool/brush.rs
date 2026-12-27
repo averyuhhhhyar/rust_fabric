@@ -4,6 +4,7 @@
 //! and changing its shape preserves the range, destination and trace masks.
 mod generator;
 mod gravity;
+mod heightmap;
 mod morph;
 mod operation;
 mod smooth;
@@ -34,6 +35,7 @@ enum Shape {
     Biome(Geometry, bool, fabric::server::biomes::Biome),
     Region(Geometry, Mode),
     Sphere,
+    Heightmap(Box<heightmap::Heightmap>),
     Morph(morph::Morph),
     Deform(Geometry, Box<crate::command::formula::Deformation>),
     Generate(generator::Generator),
@@ -57,6 +59,7 @@ impl Shape {
             Self::Smooth(brush) => brush.permission(),
             Self::Generate(generator) => generator.permission(),
             Self::Deform(_, brush) => brush.permission,
+            Self::Heightmap(_) => "worldedit:brush.heightmap",
             Self::Morph(_) => "worldedit:brush.morph",
             Self::Sphere => "worldedit:brush.sphere",
             Self::Extinguish => "worldedit:brush.ex",
@@ -113,6 +116,10 @@ impl Brush {
         let height = match self.shape {
             Shape::Butcher(flags) => {
                 crate::command::entities::brush(call, origin, radius, flags)?;
+                return Ok(true);
+            }
+            Shape::Heightmap(ref mut map) => {
+                map.apply(call, origin, radius, self.mask.as_mut())?;
                 return Ok(true);
             }
             Shape::Morph(brush) => {
@@ -332,7 +339,16 @@ fn install(tools: &mut super::Wands, key: String, brush: Brush) -> Result<Rc<Ref
 
 pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let key = held(call)?;
-    let (shape, pattern, radius) = if call.literal == "butcher" {
+    let (shape, pattern, radius) = if call.literal == "heightmap" {
+        let Some((map, radius)) = heightmap::Heightmap::parse(call, args, &key)? else {
+            return Ok(());
+        };
+        (
+            Shape::Heightmap(Box::new(map)),
+            Pattern::Block(call.block("air")?),
+            radius,
+        )
+    } else if call.literal == "butcher" {
         let radius = double(args.next().unwrap_or("5"), "[radius]", "any double")?;
         let flags = crate::command::entities::Categories::requested(args).permitted(call.source)?;
         (
@@ -529,6 +545,16 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
 
 fn report(call: &mut Call, shape: &Shape, radius: f64) -> Result<()> {
     match shape {
+        Shape::Heightmap(_) => {
+            use fabric::server::chat::RichSpan;
+            unbind_hint(call)?;
+            call.source.reply_rich(&[
+                RichSpan::new("Heightmap brush equipped ("),
+                RichSpan::new(&(radius as i32).to_string()),
+                RichSpan::new(")."),
+            ])?;
+            return Ok(());
+        }
         Shape::Butcher(_) => call.source.reply_styled(&[
             span("Butcher brush equipped (", PURPLE),
             span(&(radius as i32).to_string(), PURPLE),

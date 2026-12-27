@@ -43,6 +43,12 @@ const BRUSHES: &[Spec] = &[
         tool::brush::equip
     ),
     command!(
+        ["heightmap"],
+        "brush.heightmap",
+        "[-efr] <imageName> [radius] [intensity]",
+        tool::brush::equip
+    ),
+    command!(
         ["morph"],
         "brush.morph",
         "[brushSize] [minErodeFaces] [numErodeIterations] [minDilateFaces] [numDilateIterations]",
@@ -296,7 +302,7 @@ pub(super) const COMMANDS: &[Spec] = &[
     group!(
         ["brush", "br", "/brush", "/br"],
         "",
-        "<apply|biome|butcher|clipboard|cylinder|deform|dilate|erode|extinguish|feature|forest|gravity|lower|morph|none|paint|raise|set|smooth|snow|snowsmooth|sphere|splatter>",
+        "<apply|biome|butcher|clipboard|cylinder|deform|dilate|erode|extinguish|feature|forest|gravity|heightmap|lower|morph|none|paint|raise|set|smooth|snow|snowsmooth|sphere|splatter>",
         BRUSHES
     ),
     command!(
