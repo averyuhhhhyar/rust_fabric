@@ -59,6 +59,8 @@ pub mod java {
     /// Use `java.env.cast_local::<JByteArray>(object)` for a byte array returned
     /// by a typed JVM method. Copy its bytes before leaving the callback.
     pub use jni::objects::JByteArray;
+    /// Borrow a Java double array inside a callback with `java.env.cast_local::<JDoubleArray>(object)`.
+    pub use jni::objects::JDoubleArray;
     pub use jni::objects::JObject;
     /// Passed to generated method and field bindings. Never send it to a worker.
     pub struct Java<'a, 'local> {
