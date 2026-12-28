@@ -13,14 +13,17 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-static MIRROR: PlayChannel = PlayChannel::new("playtest:mirror", 4, 5);
-static DOWN: PlayChannel = PlayChannel::new("playtest:down", 1, 1);
+static MIRROR: PlayChannel = PlayChannel::new("playtest:mirror", 4, 257);
+static DOWN: PlayChannel = PlayChannel::new("playtest:down", 1, 256);
 static LAST: Mutex<Option<ClientPeer>> = Mutex::new(None);
 static REPLIES: AtomicUsize = AtomicUsize::new(0);
 static STARTS: AtomicUsize = AtomicUsize::new(0);
 static DELIVERIES: AtomicUsize = AtomicUsize::new(0);
 const OPEN: &[u8] = &[0, 255, 3, 4];
-const ACCEPT: &[u8] = &[5, 6, 0, 128, 255];
+// Exercise both receive paths on every client connection, including reopen.
+fn acceptance() -> [u8; 257] {
+    std::array::from_fn(|i| i as u8)
+}
 
 #[fabric::java_export(class = "dev.rustfabric.play.ClientReceipt", abi = "panama")]
 fn completed() -> i32 {
@@ -41,10 +44,10 @@ pub(super) fn common() {
     MIRROR
         .register(|ctx, peer, bytes| {
             if bytes == OPEN {
-                assert!(MIRROR.send(ctx, peer, ACCEPT)?);
+                assert!(MIRROR.send(ctx, peer, &acceptance())?);
             } else {
                 assert_eq!(bytes, b"done");
-                assert!(DOWN.send(ctx, peer, b"!")?);
+                assert!(DOWN.send(ctx, peer, &acceptance()[..256])?);
             }
             Ok(())
         })
@@ -67,7 +70,7 @@ impl ClientModInitializer for PlayTest {
         );
         assert!(
             DOWN.register_client(|_, bytes| {
-                assert_eq!(bytes, b"!");
+                assert_eq!(bytes, &acceptance()[..256]);
                 DELIVERIES.fetch_add(1, Ordering::Release);
                 Ok(())
             })
@@ -76,7 +79,7 @@ impl ClientModInitializer for PlayTest {
         assert!(
             MIRROR
                 .register_client(|reply, bytes| {
-                    assert_eq!(bytes, ACCEPT);
+                    assert_eq!(bytes, acceptance());
                     assert_eq!(Some(reply.peer()), *LAST.lock().unwrap());
                     assert!(reply.send(&[0; 5]).is_err());
                     if REPLIES.fetch_add(1, Ordering::AcqRel) == 0 {

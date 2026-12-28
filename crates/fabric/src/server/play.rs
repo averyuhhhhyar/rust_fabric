@@ -289,6 +289,34 @@ fn install(env: &mut Env<'_>, bridge: &JClass<'_>) -> Result<()> {
     ACTIVE.set(active).map_err(|_| invalid())
 }
 
+// A nested receiver gets its own frame. Copy short packets without allocating
+// a Vec or holding a JNI array pin while user code calls back into Java.
+fn with_payload<'local>(
+    env: &mut Env<'local>,
+    data: &JByteArray<'local>,
+    maximum: usize,
+    receive: impl FnOnce(&mut Env<'local>, &[u8]) -> Result<()>,
+) -> Result<()> {
+    const INLINE: usize = 256;
+    if data.is_null() {
+        return Err(invalid());
+    }
+    let len = data.len(env)?;
+    if len > maximum {
+        return Err(invalid());
+    }
+    if len == 0 {
+        return receive(env, &[]);
+    }
+    if len <= INLINE {
+        let mut bytes = [0_i8; INLINE];
+        data.get_region(env, 0, &mut bytes[..len])?;
+        return receive(env, &bytes.map(i8::cast_unsigned)[..len]);
+    }
+    let bytes = env.convert_byte_array(data)?;
+    receive(env, &bytes)
+}
+
 /// Called by the per-mod bridge after common initialization and on receipt.
 #[doc(hidden)]
 pub fn dispatch<'local>(
@@ -310,17 +338,18 @@ pub fn dispatch<'local>(
         .and_then(|table| table.get(slot as usize))
         .ok_or_else(invalid)?;
     let receive = receive.ok_or_else(invalid)?;
-    if context.is_null() || token <= 0 || data.is_null() || data.len(env)? > channel.incoming {
+    if context.is_null() || token <= 0 {
         return Err(invalid());
     }
-    let bytes = env.convert_byte_array(&data)?;
-    let mut source = Context {
-        env,
-        bridge: &class,
-        raw: &context,
-        redirected: false,
-    };
-    receive(&mut source, PlayConnection(token), &bytes)
+    with_payload(env, &data, channel.incoming, |env, bytes| {
+        let mut source = Context {
+            env,
+            bridge: &class,
+            raw: &context,
+            redirected: false,
+        };
+        receive(&mut source, PlayConnection(token), bytes)
+    })
 }
 
 #[cfg(test)]

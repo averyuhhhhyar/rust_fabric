@@ -84,7 +84,11 @@ public final class PlayTest implements ModInitializer {
                 if (UseItemCallback.EVENT.invoker().interact(first.player, level, InteractionHand.MAIN_HAND)
                         != InteractionResult.CONSUME) throw new AssertionError("first listener after PLAY");
                 bystander.exchange(full, stale);
-                first.exchange(full, full);
+                for (int size : new int[]{0, 1, 255, 256, 257, 0}) {
+                    byte[] message = Arrays.copyOf(full, size);
+                    if (size > 256) message[256] = (byte) 0xa5;
+                    first.exchange(message, message);
+                }
             }
             try (var replacement = new Peer(level, profile)) {
                 if (PeerReplies.reply(replacement.player)) throw new AssertionError("Reply to reconnected player");
@@ -144,7 +148,7 @@ public final class PlayTest implements ModInitializer {
 
         void rejectOversize() {
             try {
-                decode(PEER, new byte[257]);
+                decode(PEER, new byte[258]);
                 throw new AssertionError("Oversized payload was accepted");
             } catch (RuntimeException error) {
                 Throwable cause = error;

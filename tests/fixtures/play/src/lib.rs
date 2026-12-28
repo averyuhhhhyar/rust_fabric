@@ -13,7 +13,7 @@ static SAVED: Mutex<Option<PlayConnection>> = Mutex::new(None);
 static OWNED: PlayChannel =
     PlayChannel::new("playtest:owned", 1, 1).unless_mod_loaded("rustfabric-play-test");
 static PEER: PlayChannel =
-    PlayChannel::new("playtest:peer", 256, 256).unless_mod_loaded("playtest-absent");
+    PlayChannel::new("playtest:peer", 257, 257).unless_mod_loaded("playtest-absent");
 
 // A Java export may reply only to the exact peer that opened the channel.
 #[fabric::java_export(class = "dev.rustfabric.play.PeerReplies")]
@@ -50,7 +50,7 @@ impl ModInitializer for PlayTest {
             assert!(PEER.is_registered());
             assert_eq!(PEER.connection(ctx)?, Some(peer));
             assert!(!PEER.send(ctx, peer, bytes)?);
-            assert!(PEER.send_unannounced(ctx, peer, &[0; 257]).is_err());
+            assert!(PEER.send_unannounced(ctx, peer, &[0; 258]).is_err());
 
             let (saved, first) = {
                 let mut saved = SAVED.lock().unwrap();

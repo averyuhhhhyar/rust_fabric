@@ -199,18 +199,19 @@ pub(super) fn dispatch<'local>(
         .get()
         .and_then(|rows| rows.get(index))
         .ok_or_else(invalid)?;
-    if client.is_null() || token <= 0 || data.is_null() || data.len(env)? > channel.outgoing {
+    if client.is_null() || token <= 0 {
         return Err(invalid());
     }
-    let bytes = env.convert_byte_array(&data)?;
-    let mut ctx = ClientReply {
-        env,
-        bridge: &class,
-        client: &client,
-        channel,
-        peer: ClientPeer(token),
-    };
-    receive(&mut ctx, &bytes)
+    super::with_payload(env, &data, channel.outgoing, |env, bytes| {
+        let mut ctx = ClientReply {
+            env,
+            bridge: &class,
+            client: &client,
+            channel,
+            peer: ClientPeer(token),
+        };
+        receive(&mut ctx, bytes)
+    })
 }
 
 #[cfg(test)]
