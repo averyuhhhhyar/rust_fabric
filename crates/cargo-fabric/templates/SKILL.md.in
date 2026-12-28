@@ -64,6 +64,11 @@ item!("amber:gem", texture = "minecraft:item/amethyst_shard",
     .expect("register gem");
 ```
 
+For edible items, pass a `Food` to the item builder. For example,
+`Item::new().food(Food::new(4, 0.5))` sets nutrition and the saturation
+modifier. Import `Food` from `fabric::content`. Add `.always_edible()` or
+`.consume_ticks(12)` to the food builder when those behaviors are intended.
+
 For a custom asset, supply a resource identifier and put the source texture under `resources/assets/<namespace>/textures/`. Use `ItemKey::parse` with hand-authored resources. Add `.on_use(handler)` for right-click behavior. The handler receives a player, level and hand synchronously on both sides. Make authoritative changes on the server and resolve runtime IDs after registration.
 
 ```rust
@@ -223,6 +228,24 @@ Void notifications default to `invoke_all`. For a non-void result choose an expl
 Install one `fabric::client::sections::Stream` in the client initializer for nonempty sections, or `LitStream` for loaded air sections and lighting updates too. Set `radius` in 0 through 8 and `per_tick` in 1 through 64. Map block states once per world using `map`. The synchronous `changed` callback receives `Change::Reset`, `Remove` and `Replace`. Unload old data on reset and reject stale worker results. Index cells and light planes with `x | (z << 4) | (y << 8)`. An absent light plane has no stored sample. Avoid per-block Java calls and keep registry IDs within their world.
 
 For a rebuild that needs adjacent blocks, biomes and light, use a Panama export accepting `&[i32]` and decode it with `fabric::client::sections::Neighborhood::decode`. From a Java render hook on the client thread, call the generated `SectionNeighborhood.capture` on a reusable reader. Pass its read-only segment to the export during the callback. Send only the owned snapshot to workers. Keep the returned ticket on the client thread, discard a null ticket, and call `publishIfCurrent` on completion or `close` on cancellation. Close the reader on its owning thread. Prefer the plain stream if all you need is changed block states.
+
+## Package resources and export server data
+
+For an optional built-in pack, call
+`fabric::content::builtin_pack!("amber:extra", Optional);` from common
+initialization. Put its server data under
+`resources/resourcepacks/extra/data/amber/` and its client assets under
+`resources/resourcepacks/extra/assets/amber/`. The packager generates
+the pack metadata. Choose `DefaultEnabled` for an initially enabled pack
+or `AlwaysEnabled` for required content. Test player selection and reload
+for optional packs and load server data on a dedicated server.
+
+To export Rust-declared server resources, call
+`fabric::content::DataGenerator::server_pack()` from common initialization
+and make the declarations reachable there. Run `cargo fabric datagen` in
+the mod crate or `cargo fabric datagen --jar <host-compatible-jar>` to
+test the artifact you will ship. Check the generated files in the fresh
+output directory printed by the command.
 
 ## Render with Vulkan
 
