@@ -117,7 +117,15 @@ Keep [dependency findings](DEFECTS.md) separate.
   from the `48312e3` inventory. Identify existing adapters, aliases and
   compiler-generated bridges before adding missing Rust bindings. Include
   constructors, declared constants, inherited methods and callbacks that
-  require a Rust implementation of a Java interface.
+  require a Rust implementation of a Java interface. Use
+  `cargo fabric --offline coverage --fabric --gaps --json` to export the
+  remaining candidates by module, owner, member and JVM descriptor.
+  The 26.4.1 inventory has 1,989 candidates across 406 public types in 41
+  modules after accounting for 231 listener methods, 37 typed operations,
+  11 specialized event adapters and 82 compiler-generated bridges.
+  Start with transfer (284), renderer API (214), data generation (153)
+  and networking (150). Verify each operation against a Java consumer or
+  the game before marking the corresponding capability complete.
 - [ ] Compare public classes, fields, overloads, callback contracts and
   injected extensions against the exact pinned modules. Record supported,
   partial, missing and explicitly inapplicable entries with evidence.

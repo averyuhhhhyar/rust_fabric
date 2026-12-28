@@ -288,7 +288,19 @@ Each member has a `bindings` array of exact keys. A declaration with
 several keys contributes once to the bound count. The optional `adapter`
 field identifies one of the 11 specialized event routes. This field is
 separate from `bindings` and contributes nothing to the direct total.
-A custom event published by a mod does not add a Fabric callback ID.
+The optional `rust_operation` key links 37 protocol and decision
+declarations to their typed Rust equivalents. The `callback_for` list
+identifies 231 abstract Fabric methods implemented by registered Rust
+listeners. One more listener interface, Minecraft's `ChatDecorator`,
+belongs to the game distribution.
+
+Run `cargo fabric --offline coverage --fabric --gaps --json` to list
+1,989 declarations that still need investigation across 406 types.
+These comprise 675 instance methods, 568 static methods, 465 abstract
+methods, 163 static fields, 58 enum constants, 52 constructors and
+eight instance fields. Compare each candidate with high-level Rust
+operations before adding an adapter. Real mod tests establish whether
+its receiver, arguments, return values and lifecycle are supported.
 
 | Key prefix | Generated access |
 | --- | --- |
