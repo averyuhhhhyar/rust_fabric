@@ -7,7 +7,7 @@ mod objects;
 use super::SESSIONS;
 use crate::{
     extent::clipboard::{BlockArrayClipboard, ClipboardHolder},
-    local_session::{existing, for_actor},
+    local_session::{Actor, existing, for_actor},
     math::transform::Transform,
 };
 use fabric::{
@@ -61,6 +61,29 @@ pub(in crate::local_session) struct Scope {
 }
 
 impl Scope {
+    // Only the active alias for this exact native copy can submit changes.
+    fn watched(&self, actor: &Actor, expected: i64) -> Option<ClipboardHolder> {
+        let current = actor
+            .current
+            .as_ref()
+            .and_then(|name| actor.worlds.get(name))
+            .and_then(|state| state.clipboard.as_ref());
+        let view = self.view.borrow();
+        let view = view
+            .as_ref()
+            .filter(|v| v.active && v.generation == expected)?;
+        self.read(current, |clip| view.owns(clip).then(|| clip.clone()))?
+    }
+    fn install(&self, clip: ClipboardHolder) -> i64 {
+        let Some(view) = View::new(&clip, true) else {
+            return UNSUPPORTED;
+        };
+        let generation = view.generation;
+        self.pending.replace(Change::Replace(clip));
+        self.view.replace(Some(view));
+        generation
+    }
+
     pub(super) fn retire(&self) {
         self.view.take();
         self.pending.replace(Change::Clear);
@@ -188,6 +211,42 @@ fn download(
         .unwrap_or(0)
 }
 
+fn imported_transform(previous: Option<&ClipboardHolder>, matrix: &[f64]) -> Option<Transform> {
+    // A command can produce oblique rotations. Preserve the actual command
+    // basis verbatim when refreshing this exact holder. New JVM transforms
+    // still require a signed axis permutation. Never round a nearly equal matrix.
+    let unchanged = previous.and_then(|old| {
+        let mut current = [0.; 12];
+        objects::coefficients(old.transform, &mut current);
+        (matrix == current).then_some(old.transform)
+    });
+    unchanged.or_else(|| objects::orientation(matrix))
+}
+
+/// The JVM revision is unchanged. Keep both shared payloads and issue a
+/// fresh generation, so delayed uploads cannot overwrite the new basis.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.SessionClipboards", abi = "panama")]
+fn orient(identity: &[u8], expected: i64, matrix: &[f64]) -> i64 {
+    let Some(key) = key(identity) else {
+        return UNSUPPORTED;
+    };
+    let Some(owner) = existing(key) else {
+        return BUSY;
+    };
+    let Ok(actor) = owner.try_borrow_mut() else {
+        return BUSY;
+    };
+    let scope = &actor.policy.clipboard;
+    let Some(mut clip) = scope.watched(&actor, expected) else {
+        return BUSY;
+    };
+    let Some(transform) = imported_transform(Some(&clip), matrix) else {
+        return UNSUPPORTED;
+    };
+    clip.transform = transform;
+    scope.install(clip)
+}
+
 // expected == 0 is an explicit LocalSession setter. A delayed refresh
 // must prove that the caller still owns the current, unchanged generation.
 #[fabric::java_export(class = "dev.rustfabric.worldedit.SessionClipboards", abi = "panama")]
@@ -232,21 +291,9 @@ fn upload(
         return UNSUPPORTED;
     };
     let previous = if expected != 0 {
-        let view = scope.view.borrow();
-        let state = actor
-            .current
-            .as_ref()
-            .and_then(|id| actor.worlds.get(id))
-            .and_then(|state| state.clipboard.as_ref());
-        let Some(clip) = scope.read(state, Clone::clone) else {
+        let Some(clip) = scope.watched(&actor, expected) else {
             return BUSY;
         };
-        if !view
-            .as_ref()
-            .is_some_and(|v| v.active && v.generation == expected && v.owns(&clip))
-        {
-            return BUSY;
-        }
         Some(clip)
     } else {
         None
@@ -262,15 +309,7 @@ fn upload(
     let Some(layout) = Layout::read(fields) else {
         return UNSUPPORTED;
     };
-    // A command can produce oblique rotations. Preserve the actual command
-    // basis verbatim when refreshing this exact holder. New JVM transforms
-    // still require a signed axis permutation. Never round a nearly equal matrix.
-    let unchanged = previous.as_ref().and_then(|old| {
-        let mut current = [0.; 12];
-        objects::coefficients(old.transform, &mut current);
-        (matrix == current).then_some(old.transform)
-    });
-    let Some(transform) = unchanged.or_else(|| objects::orientation(matrix)) else {
+    let Some(transform) = imported_transform(previous.as_ref(), matrix) else {
         return UNSUPPORTED;
     };
     let Some(mut clip) = layout.upload(ids, transform, keys, blocks) else {
@@ -300,13 +339,7 @@ fn upload(
         data.stored.clone_from(&previous.data.stored);
         data.occupants.clone_from(&previous.data.occupants);
     }
-    let Some(view) = View::new(&clip, true) else {
-        return UNSUPPORTED;
-    };
-    let generation = view.generation;
-    scope.pending.replace(Change::Replace(clip));
-    scope.view.replace(Some(view));
-    generation
+    scope.install(clip)
 }
 
 #[fabric::java_method(
@@ -371,6 +404,57 @@ mod tests {
     const MATRIX: [f64; 12] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.];
 
     #[test]
+    fn orient_keeps_storage_and_rejects_inactive_busy_or_stale_copies() {
+        clear();
+        let mut source = Layout::read(&FRAME[..9])
+            .unwrap()
+            .upload(&[0, 1], Transform::default(), &[], &[])
+            .unwrap();
+        Arc::make_mut(&mut source.archive).insert(0, vec![10, 0, 0, 0].into());
+        let actor = for_actor("user".to_owned());
+        actor
+            .borrow()
+            .policy
+            .clipboard
+            .pending
+            .replace(Change::Replace(source.clone()));
+        let initial = describe(b"user", &mut [0; 14], &mut [0.; 12]);
+        assert!(initial > 0);
+        let mut mirror = MATRIX;
+        mirror[0] = -1.;
+        assert_eq!(orient(b"user", initial, &mirror), BUSY);
+        assert_eq!(download(b"user", initial, &mut [0; 2], &mut [], &mut []), 2);
+        assert_eq!(orient(b"absent", initial, &mirror), BUSY);
+        assert!(existing("absent").is_none());
+        assert_eq!(orient(b"user", 0, &mirror), BUSY);
+        {
+            let _held = actor.borrow();
+            assert_eq!(orient(b"user", initial, &mirror), BUSY);
+        }
+        let mut translated = mirror;
+        translated[3] = 1.;
+        assert_eq!(orient(b"user", initial, &translated), UNSUPPORTED);
+        assert_eq!(orient(b"user", initial, &mirror[..11]), UNSUPPORTED);
+        let id = orient(b"user", initial, &mirror);
+        assert!(id > initial);
+        let next = clipboard("user").unwrap();
+        assert!(Arc::ptr_eq(&source.data, &next.data));
+        assert!(Arc::ptr_eq(&source.archive, &next.archive));
+        assert_eq!(next.transform, objects::orientation(&mirror).unwrap());
+        assert_eq!(orient(b"user", initial, &MATRIX), BUSY);
+        assert_eq!(
+            upload(b"user", initial, &FRAME, &MATRIX, &[0, 1], &[], &[]),
+            BUSY
+        );
+        let mut reflected = [0.; 12];
+        assert_eq!(describe(b"user", &mut [0; 14], &mut reflected), id);
+        assert_eq!(reflected, mirror);
+        assert_eq!(upload(b"user", 0, &[], &[], &[], &[], &[]), 0);
+        assert_eq!(orient(b"user", id, &mirror), BUSY);
+        clear();
+    }
+
+    #[test]
     fn native_oblique_rotation_survives_only_the_matching_alias() {
         clear();
         let mut source = Layout::read(&FRAME[..9])
@@ -394,6 +478,9 @@ mod tests {
             |version, values: &[f64]| upload(b"user", version, &FRAME, values, &[1, 1], &[], &[]);
         let mut altered = matrix;
         altered[0] = altered[0].next_up();
+        assert_eq!(orient(b"user", initial, &altered), UNSUPPORTED);
+        let initial = orient(b"user", initial, &matrix);
+        assert!(initial > 0);
         assert_eq!(write(initial, &altered), UNSUPPORTED);
         assert_eq!(write(0, &matrix), UNSUPPORTED);
         assert!(write(initial, &matrix) > initial);

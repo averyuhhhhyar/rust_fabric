@@ -58,23 +58,25 @@ impl Layout {
         if output.len() < total || keys.len() < key_size || tags.len() < tag_size + entities {
             return -(total as i32);
         }
-        let ordered = clip
-            .data
-            .entities
-            .iter()
-            .map(|(&i, tag)| (self.swap(i, self.depth, self.height), Arc::clone(tag)))
-            .collect();
-        let Ok(payload) = transfer::encode(&ordered, n) else {
-            return 0;
-        };
-        if let Some(volume) = &clip.data.biomes {
-            if volume
+        if clip.data.biomes.as_ref().is_some_and(|volume| {
+            volume
                 .cells
                 .iter()
                 .any(|&slot| slot as usize >= volume.palette.len())
-            {
-                return 0;
-            }
+        }) {
+            return 0;
+        }
+        if transfer::write_in_order(
+            &clip.data.entities,
+            n,
+            |i| self.swap(i, self.depth, self.height),
+            &mut tags[..tag_size],
+        )
+        .is_err()
+        {
+            return 0;
+        }
+        if let Some(volume) = &clip.data.biomes {
             let mut cursor = 0;
             for biome in &volume.palette {
                 let bytes = biome.key().as_bytes();
@@ -90,7 +92,6 @@ impl Layout {
         if session::write(&clip.data, &mut tags[tag_size..tag_size + entities]).is_err() {
             return 0;
         }
-        tags[..payload.len()].copy_from_slice(&payload);
         self.export(clip, output);
         total as i32
     }
@@ -178,11 +179,8 @@ impl Layout {
                 .collect::<Option<Vec<_>>>()?;
             data.biomes = Some(Arc::new(BiomeVolume { palette, cells }));
         }
-        data.entities = transfer::tags(tags, n)
-            .ok()?
-            .into_iter()
-            .map(|(i, data)| (self.swap(i, self.height, self.depth), data))
-            .collect();
+        data.entities =
+            transfer::tags_in_order(tags, n, |i| self.swap(i, self.height, self.depth)).ok()?;
         Some(clip)
     }
 }
@@ -225,6 +223,27 @@ mod tests {
             .upload(&altered, Transform::default(), &[], &[])
             .unwrap();
         assert!(layout.inherit(&source, &mut mismatch, &[0]).is_none());
+    }
+
+    #[test]
+    fn sparse_rows_transpose_in_both_directions_and_keep_the_payload() {
+        let layout = Layout::read(&[0, 0, 0, 1, 2, 3, 0, 0, 0]).unwrap();
+        let wire = [0_u8, 4, 6, 23]
+            .map(|i| [0, 0, 0, i, 0, 0, 0, 8, 10, 0, 0, 1, 0, 0, i, 0])
+            .concat();
+        // Each named compound has one byte tag and a terminating end marker.
+        let clip = layout
+            .upload(&[0; 24], Transform::default(), &[], &wire)
+            .unwrap();
+        let mut target = vec![0xff; wire.len() + 1];
+        assert_eq!(clip.data.entities[&16][6], 4);
+        assert_eq!(clip.data.entities[&2][6], 6);
+        assert_eq!(
+            layout.download(&clip, &mut [0; 24], &mut [], &mut target),
+            24
+        );
+        assert_eq!(target.pop(), Some(0xff));
+        assert_eq!(target, wire);
     }
 
     #[test]

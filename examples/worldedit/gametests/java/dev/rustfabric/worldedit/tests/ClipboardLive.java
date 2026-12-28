@@ -136,7 +136,15 @@ final class ClipboardLive {
             level.setBlockAndUpdate(at, Blocks.STONE.defaultBlockState());
             contents.setOrigin(point);
             session.setClipboard(tagged);
+            long uploaded = SessionClipboards.describe(id, header, new double[12]);
+            var reflection = new AffineTransform().scale(-1, 1, 1);
+            tagged.setTransform(reflection);
             run.accept("//paste -o");
+            double[] matrix = new double[12];
+            long oriented = SessionClipboards.describe(id, header, matrix);
+            test.assertTrue(oriented > uploaded && matrix[0] == -1 && header[10] > 0 && header[11] > 8
+                    && session.getClipboard() == tagged && tagged.getTransform() == reflection
+                    && SessionClipboards.orient(id, uploaded, matrix) == -1, "Stale clipboard transform");
             var restored = (ChestBlockEntity) level.getBlockEntity(at);
             test.assertTrue(restored != null && restored.getItem(4).is(Items.DIAMOND)
                     && restored.getItem(4).getCount() == 3, "Block entity was not preserved");
@@ -164,6 +172,7 @@ final class ClipboardLive {
             sessions.remove(actor);
             level.setBlockAndUpdate(at, before);
         }
+        System.out.println("RF_ORIENT tagged clipboard transform and stale generation OK");
         System.out.println("RF_CLIPBOARD_CELLS biome and chest data through API and command paste OK");
         System.out.println("RF_CLIPBOARD session copy, mutation, rotation, replacement, clear and retirement OK");
     }

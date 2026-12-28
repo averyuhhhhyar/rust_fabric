@@ -73,11 +73,22 @@ fn invalid() -> Error {
 /// big-endian i32), then a complete uncompressed named compound. Keep its id
 /// and all components. Producers detach x/y/z before crossing this boundary.
 pub(crate) fn tags(bytes: &[u8], count: usize) -> Result<Tags> {
+    tags_in_order(bytes, count, std::convert::identity)
+}
+
+/// Validate rows in wire order, then build just the destination index.
+pub(crate) fn tags_in_order(
+    bytes: &[u8],
+    count: usize,
+    position: impl Fn(usize) -> usize,
+) -> Result<Tags> {
     let mut out = Tags::new();
+    let mut valid = true;
     Reader::new(bytes, invalid).tags(count, |index, tag| {
-        out.insert(index, tag);
+        let target = position(index);
+        valid &= target < count && out.insert(target, tag).is_none();
     })?;
-    Ok(out)
+    valid.then_some(out).ok_or_else(invalid)
 }
 
 pub(crate) fn encoded_size(tags: &Tags, count: usize) -> Result<usize> {
@@ -98,11 +109,46 @@ pub(crate) fn encode(tags: &Tags, count: usize) -> Result<Vec<u8>> {
     let mut out = Vec::with_capacity(encoded_size(tags, count)?);
     for (&index, tag) in tags {
         nbt::validate(tag).map_err(|_| invalid())?;
-        out.extend_from_slice(&(index as i32).to_be_bytes());
-        out.extend_from_slice(&(tag.len() as i32).to_be_bytes());
-        out.extend_from_slice(tag);
+        write_record(&mut out, index, tag).map_err(|_| invalid())?;
     }
     Ok(out)
+}
+
+fn write_record(out: &mut impl std::io::Write, index: usize, tag: &[u8]) -> std::io::Result<()> {
+    out.write_all(&(index as i32).to_be_bytes())?;
+    out.write_all(&(tag.len() as i32).to_be_bytes())?;
+    out.write_all(tag)
+}
+
+/// Write into the caller's exact block-tag slice. Only the sparse row
+/// descriptors need sorting. Check the entire permutation and every NBT
+/// root before exposing even the first byte to the shared destination.
+pub(crate) fn write_in_order(
+    tags: &Tags,
+    count: usize,
+    position: impl Fn(usize) -> usize,
+    mut out: &mut [u8],
+) -> Result<()> {
+    if encoded_size(tags, count)? != out.len() {
+        return Err(invalid());
+    }
+    let mut rows = Vec::with_capacity(tags.len());
+    for (&index, tag) in tags {
+        let target = position(index);
+        if target >= count || target > i32::MAX as usize {
+            return Err(invalid());
+        }
+        nbt::validate(tag).map_err(|_| invalid())?;
+        rows.push((target, tag));
+    }
+    rows.sort_unstable_by_key(|&(index, _)| index);
+    if rows.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+        return Err(invalid());
+    }
+    for (index, tag) in rows {
+        write_record(&mut out, index, tag).map_err(|_| invalid())?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -122,6 +168,39 @@ mod transfer_tests {
         assert!(encode(&rows, 65536).is_err());
         rows.insert(1, Arc::from(vec![0; MAX_TAG + 1]));
         assert!(encoded_size(&rows, 65536).is_err());
+    }
+
+    #[test]
+    fn permuted_frames_match_sorted_encoding_and_fail_before_publication() {
+        let tag: Arc<[u8]> = Arc::from([10, 0, 0, 0]);
+        let mut rows = Tags::from([
+            (0, tag.clone()),
+            (127, tag.clone()),
+            (128, tag.clone()),
+            (65535, tag),
+        ]);
+        let reverse = |i| 65535 - i;
+        let expected: Tags = rows
+            .iter()
+            .map(|(&i, tag)| (reverse(i), tag.clone()))
+            .collect();
+        let wire = encode(&expected, 65536).unwrap();
+        let mut target = [0xab; 50];
+        write_in_order(&rows, 65536, reverse, &mut target[1..49]).unwrap();
+        assert_eq!(&target[1..49], wire);
+        assert_eq!((target[0], target[49]), (0xab, 0xab));
+        assert_eq!(tags_in_order(&wire, 65536, reverse).unwrap(), rows);
+        assert!(tags_in_order(&wire, 65536, |_| 0).is_err());
+        assert!(tags_in_order(&wire, 65536, |_| 65536).is_err());
+        target.fill(0xab);
+        assert!(write_in_order(&rows, 65536, reverse, &mut target[..47]).is_err());
+        assert!(write_in_order(&rows, 65536, reverse, &mut target[..49]).is_err());
+        assert!(write_in_order(&rows, 65536, |_| 0, &mut target[..48]).is_err());
+        assert!(write_in_order(&rows, 65536, |_| 65536, &mut target[..48]).is_err());
+        rows.insert(65535, Arc::from([10, 0, 0, 1]));
+        assert!(write_in_order(&rows, 65536, reverse, &mut target[..48]).is_err());
+        assert_eq!(target, [0xab; 50]);
+        write_in_order(&Tags::new(), 0, std::convert::identity, &mut []).unwrap();
     }
 
     #[test]

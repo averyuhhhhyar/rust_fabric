@@ -197,6 +197,14 @@ public final class ClipboardLink {
         var value = input;
         if (value.getClass() == Identity.class) value = new AffineTransform();
         if (!(value instanceof AffineTransform orientation)) throw unsupported();
+        // Only a command refresh can skip the cells. An explicit replacement,
+        // an origin change or any block, biome or entity edit still needs upload.
+        if (expected > 0 && holder == alias && expected == generation
+                && revision.applyAsLong(copy) == observed
+                && entityRevision.applyAsLong(copy) == observedEntities) {
+            finishUpload(SessionClipboards.orient(identity, expected, orientation.coefficients()), holder, null);
+            return;
+        }
         int[] ids = new int[data.length * (copy.hasBiomes() ? 2 : 1)];
         byte[] keys = palette(biomes.apply(copy), ids);
         TransferWriter writer = new TransferWriter();
@@ -252,6 +260,10 @@ public final class ClipboardLink {
         }
         long version = SessionClipboards.upload(identity, expected, fields, orientation.coefficients(),
                 ids, keys, writer.finish());
+        finishUpload(version, holder, changes);
+    }
+
+    private void finishUpload(long version, ClipboardHolder holder, int[] changes) {
         if (version == -1) throw new IllegalStateException("Clipboard is in use or has been replaced");
         if (version <= 0) throw unsupported();
         if (changes != null) Arrays.fill(changes, 0);
