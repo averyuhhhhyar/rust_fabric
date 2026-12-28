@@ -118,3 +118,56 @@ These are allocation controls only. Run `cargo fabric test -p commands-fixture -
 and require `rf:server-entities-ok` for sparse, repeated and budget-limited operations.
 Measure matching clipboard, paste and undo workloads with actual NBT before inferring a
 game-thread benefit.
+
+## Clipboard transfers
+
+WorldEdit's [clipboard link](../../examples/worldedit/bridge/dev/rustfabric/worldedit/ClipboardLink.java)
+downloads state IDs, optional biome slots, biome names and one byte array for
+both block and entity records. The block-tag reader stops at the entity
+boundary. Each entity root must fit its own declared length. An unsigned view
+of [schematic palette slots](../../examples/worldedit/bridge/dev/rustfabric/worldedit/SchematicData.java)
+stays local to decoding. Neither view is kept on a clipboard.
+
+The following isolated caller-thread allocation checks used the Linux x86-64
+release at `ef21f452` on managed Java 25 with checked JNI. They compare the
+operations shown on the same prebuilt inputs. They exclude input construction,
+the final clipboard, native allocations and network transport.
+
+| Operation | Copying control | Current code |
+| --- | ---: | ---: |
+| Open a reader on the first 4 MiB of a mixed frame | 4,194,400 B | 80 B |
+| Read 1,048,576 unsigned 16-bit palette indices | 4,194,320 B | 472 B |
+| Deliver 3,901,495 bytes of block tags to an existing null sink | 3,901,512 B | 0 B |
+
+The controls used `Arrays.copyOf`, an `int[]` filled with
+`DataInputStream.readUnsignedShort()` and `TransferWriter.finish()` respectively.
+The tag case wrote 65 copies of a block with a 60,000-character ASCII property.
+The control retained its byte array. The other path used `writeTo` on the
+same records. The palette test compared every index after reading. The small
+view costs can vary with compilation. These figures say nothing about elapsed
+paste time or the cost of encoding a complete schematic.
+
+The [Rust transfer](../../examples/worldedit/src/extent/transfer.rs) validates
+sparse indices and NBT before writing sorted records straight into the
+destination slice. The JVM and native arrays have different vertical strides.
+A watched clipboard can change orientation without resending the cells when
+its generation, block revision and entity revision still match. A stale
+generation fails. Setting the origin, editing a block or replacing the holder
+still requires a full upload.
+
+On Linux x86-64, run the targeted Rust tests and the release server suite
+from the repository root. Use your workspace scheduler where available and
+substitute the actual JAR path if Cargo redirects its target directory.
+
+```sh
+cargo test -p worldedit extent::transfer
+cargo test -p worldedit local_session::order::clipboard
+cargo fabric build -p worldedit --target linux-x86_64
+cargo fabric test -p worldedit --jar target/fabric/worldedit-7.4.7-beta.1+rustfabric-linux-x86_64.jar --server
+```
+
+Check for `RF_TRANSFER_BOUNDS` and `RF_ORIENT` in a successful run. The tests
+exercise nonzero offsets, mixed frames, invalid roots, slot 65,535, repeated
+biome layers and a tagged chest after a transform. To compare mod behavior,
+replay the same schematic and paste with matching block, biome, entity and
+undo observations on each build.

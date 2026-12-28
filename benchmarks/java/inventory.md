@@ -105,6 +105,7 @@ The inspection started at `84cc5a6` with Minecraft 26.4.1, Fabric API 0.170.1, L
 | S1, S3 names | JDK byte array per present name | [Short ASCII names](snapshots.md#short-inventory-names) written into existing scratch | 48 fewer caller bytes per populated example opening in an isolated Java control | Exact fit, growth, malformed text, nesting and getter counts | Bound extra scanning to 64 code units. Keep the JDK fallback | Selected inventories with names | Approved `a83acb0` |
 | S1, S3 localized names | ASCII shortcut and JDK conversion | [Continue in existing scratch](snapshots.md#localized-inventory-names) when the remaining text fits | Accented labels averaged 3,293 → 771.5 caller bytes per encode in a Java 25 interpreter control | Malformed and paired surrogates, encoding boundaries, nested exceptions and byte equality | Keep the 64-unit limit and JDK fallback. Measure late-surrogate and full gameplay costs separately | Inventory selections with names | `ba228d0` |
 | W2, W3 block entities | Fresh per-tag buffers and final array copy | Reuse committed small scratch within a batch and [hand off full frames](transfers.md#block-entity-frames) | A single 257-byte test tag saved 288 caller bytes at finalization | Budget stops, nested writes, rejected tags and retained bytes | Copy partial frames and keep NBT scratch separate | Clipboard reads and prior tags for undo | Approved `74c0f13`, `cc53430` |
+| F1, W2 clipboard data | Copied tag ranges and widened palette slots | [Bounded readers and direct sparse records](transfers.md#clipboard-transfers) | Opening a 4 MiB tag prefix used 80 caller bytes instead of 4,194,400 | Mixed frames, malformed records, unsigned slots, transposed indices and stale generations | Preserve storage only for the same watched copy | WorldEdit API and command clipboard | `e653bd6d`, `1e147fae` |
 
 The offline checks at `7794572` used the release CLI and managed Java 25 on Linux
 x86-64. They passed [96 buffer, 41 queue and 12 adapter checks](README.md#check-without-measuring),
@@ -113,6 +114,12 @@ with unsorted keys and nine invalid inputs. These checks establish equivalence o
 their fixture inputs. They provide no latency or throughput measurements.
 
 Candidate families still await paired measurements or a documented reason for exclusion. Do not infer a speedup from the inventory.
+
+Two additional F3 checks cover production networking. A [checked JNI probe](buffers.md#play-payload-ownership)
+exercised 16 payload sizes and nested delivery on the server and client receive helper.
+The [selection packet test](buffers.md#selection-updates) checked that 1,024 messages used
+one formatting buffer. Each packet still has its own connection check and Java payload.
+Neither result establishes a throughput improvement.
 
 ## Adoption criteria and remaining checks
 

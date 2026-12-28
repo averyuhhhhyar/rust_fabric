@@ -26,3 +26,49 @@ Use the matching `lwjgl-<platform>` group on another target. The first experimen
 The scratch cases preserve raw word bits, including a noncanonical NaN and signed zero, and compare newly created and reused storage separately. Native buffers must be four-byte aligned. Each temporary stack frame closes before the next operation. Native allocations made by LWJGL are explicitly freed. A direct JDK buffer follows its own cleanup policy. Java heap buffers need no physical-address assumption. The Netty owner releases every retained reference and checks component counts after releasing the composite.
 
 For reproducible timing remove diagnostic flags and use `--balanced --forks 6` or a whole multiple. A successful short diagnostic does not prove a particular throughput advantage or rule out retention over a long game session. No CPU staging result here measures GPU work or a Vulkan submission.
+
+## PLAY payload ownership
+
+A codec reads a complete payload into a Java array before releasing the
+network buffer. The [receive helper](../../crates/fabric/src/server/play.rs)
+checks the channel limit before copying. Server and client receivers use a
+local buffer for at most 256 bytes and an owned vector for larger inputs.
+No JNI array stays pinned while a receiver sends a reply or calls Java.
+An empty payload takes the same callback path with an empty slice.
+
+A Linux x86-64 checked JNI probe compared the previous array conversion
+with the helper on 16 sizes from zero through 1 MiB. It counted Rust heap
+bytes requested **from before the input checks to entry into the receiver**.
+The copying control requested the payload size. The helper requested zero
+through 256 bytes, then the payload size. Java allocations, networking,
+receiver work and elapsed time are outside this result. A nested callback
+overwrote the Java array and received a second packet. The outer view kept
+its original bytes, a thrown Java exception retained its identity and the
+next call succeeded.
+
+Run the release checks through the workspace scheduler where available.
+Reserve the shared client slot through process exit. Change the path if
+Cargo redirects the target directory.
+
+```sh
+cargo fabric build -p play-fixture --target linux-x86_64
+cargo fabric test -p play-fixture --jar target/fabric/play-fixture-0.1.0-linux-x86_64.jar --client --server
+```
+
+The [server fixture](../../tests/fixtures/play/gametests/java/dev/rustfabric/tests/PlayTest.java)
+checks empty replies and sizes 1, 255, 256 and 257, plus rejection of 258 bytes
+on a channel bounded at 257. The [client fixture](../../tests/fixtures/play/src/mirror.rs)
+receives 257 and 256 bytes on both sides of a world reopen. Require both
+suites to succeed and the marker `RUST_FABRIC_CLIENT_PLAY_OK`. The buffer
+benchmark above exercises network storage separately.
+
+### Selection updates
+
+WorldEdit's [CUI producer](../../examples/worldedit/src/regions/cui.rs) checks
+the 1,024-message cap before emitting a reset. It reuses one string per
+update and keeps each UTF-8 payload distinct on the wire. The first failed
+send stops formatting. Per-packet checks still detect a replacement connection.
+Run `cargo test -p worldedit regions::cui` to check ordering, output reuse,
+rejection of oversized updates and a refused second message. For a live
+comparison use the same negotiated protocol and compare recipient, channel
+and raw payload bytes in order, including a reconnect.
