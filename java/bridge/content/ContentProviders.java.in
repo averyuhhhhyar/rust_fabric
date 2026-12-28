@@ -20,14 +20,15 @@ final class ContentProviders {
         return new IllegalStateException("Invalid @ID@ lookup provider");
     }
 
-    private static Identifier key(ByteBuffer data) {
+    private static Identifier key(ByteBuffer data, boolean own) {
         if (data.remaining() < 2) throw invalid();
         int length = Short.toUnsignedInt(data.getShort());
         if (length == 0 || length > data.remaining()) throw invalid();
         String key = new String(data.array(), data.position(), length, StandardCharsets.US_ASCII);
         data.position(data.position() + length);
         var id = Identifier.parse(key);
-        if (!id.getNamespace().equals("@ID@") || id.getPath().isEmpty()) throw invalid();
+        if (id.getNamespace().isEmpty() || id.getPath().isEmpty()
+                || (own && !id.getNamespace().equals("@ID@"))) throw invalid();
         return id;
     }
 
@@ -44,12 +45,19 @@ final class ContentProviders {
         int length = ContentApi.providers(bytes);
         if (length < 4 || length > bytes.length) throw invalid();
         var data = ByteBuffer.wrap(bytes, 0, length);
-        if (data.getInt() != 0x52464c31) throw invalid();
+        if (data.getInt() != 0x52464c32) throw invalid();
+        // A single Fabric fallback per lookup keeps unrelated queries out of Rust.
+        // @if content.block_fallback
+        var blockFallbacks = new java.util.LinkedHashMap<Identifier, java.util.Map<Identifier, Integer>>();
+        // @end
+        // @if content.entity_fallback
+        var entityFallbacks = new java.util.LinkedHashMap<Identifier, java.util.Map<Identifier, Integer>>();
+        // @end
         int next = 0;
         while (data.hasRemaining()) {
             int kind = data.get();
-            var lookup = key(data);
-            var target = key(data);
+            var lookup = key(data, true);
+            var target = key(data, kind != 2 && kind != 3);
             int slot = next++;
             switch (kind) {
                 // @if content.block_provider
@@ -72,8 +80,44 @@ final class ContentProviders {
                             ? query(slot, entity.getId(), entity.blockPosition(), side) : null, type);
                 }
                 // @end
+                // @if content.block_fallback
+                case 2 -> {
+                    if (blockFallbacks.computeIfAbsent(lookup, k -> new java.util.HashMap<>())
+                            .putIfAbsent(target, slot) != null) throw invalid();
+                }
+                // @end
+                // @if content.entity_fallback
+                case 3 -> {
+                    if (entityFallbacks.computeIfAbsent(lookup, k -> new java.util.HashMap<>())
+                            .putIfAbsent(target, slot) != null) throw invalid();
+                }
+                // @end
                 default -> throw invalid();
             }
         }
+        // @if content.block_fallback
+        blockFallbacks.forEach((id, handlers) -> {
+            var slots = java.util.Map.copyOf(handlers);
+            var api = net.fabricmc.fabric.api.lookup.v1.block.BlockApiLookup.get(id, Integer.class, Direction.class);
+            api.registerFallback((world, pos, state, entity, side) -> {
+                if (!(world instanceof ServerLevel level) || !level.getServer().isSameThread()
+                        || level.getServer().getLevel(level.dimension()) != level) return null;
+                var slot = slots.get(BuiltInRegistries.BLOCK.getKey(state.getBlock()));
+                return slot == null ? null : query(slot, 0, pos, side);
+            });
+        });
+        // @end
+        // @if content.entity_fallback
+        entityFallbacks.forEach((id, handlers) -> {
+            var slots = java.util.Map.copyOf(handlers);
+            var api = net.fabricmc.fabric.api.lookup.v1.entity.EntityApiLookup.get(id, Integer.class, Direction.class);
+            api.registerFallback((entity, side) -> {
+                if (!(entity.level() instanceof ServerLevel level) || !level.getServer().isSameThread()
+                        || entity.isRemoved() || level.getServer().getLevel(level.dimension()) != level) return null;
+                var slot = slots.get(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()));
+                return slot == null ? null : query(slot, entity.getId(), entity.blockPosition(), side);
+            });
+        });
+        // @end
     }
 }

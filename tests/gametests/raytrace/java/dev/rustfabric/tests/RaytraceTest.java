@@ -13,12 +13,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CrossCollisionBlock;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -307,6 +309,32 @@ public final class RaytraceTest implements FabricClientGameTest {
         return current >>> 32;
     }
 
+    private static final class CompetingScreen extends Screen {
+        CompetingScreen() { super(Component.literal("Other screen")); }
+    }
+
+    private static boolean startupVisible(Minecraft client) {
+        var screen = client.gui.screen();
+        return screen != null && screen.getClass().getSimpleName().equals("Startup");
+    }
+
+    private static void interruptStartup(ClientGameTestContext context) {
+        context.waitFor(RaytraceTest::startupVisible);
+        context.runOnClient(client -> {
+            if (!startupVisible(client)) throw new AssertionError("Missed the first startup");
+            client.gui.setScreen(new CompetingScreen());
+        });
+        // Remain visible longer than startup's minimum display time.
+        context.waitTicks(16);
+        context.runOnClient(client -> {
+            if (!(client.gui.screen() instanceof CompetingScreen) || worldFrames() != 0)
+                throw new AssertionError("Startup took over another screen or enabled rendering early");
+            client.gui.setScreen(new OptionsScreen(null, client.options));
+        });
+        context.waitFor(RaytraceTest::startupVisible);
+        System.out.println("RT_COLD interrupted startup resumed");
+    }
+
     // With persisted settings off the title appears without a Startup screen.
     // Exercise the first compilation from a live level, then a warm restart.
     private static void coldDisabled(ClientGameTestContext context, String backend) {
@@ -332,8 +360,7 @@ public final class RaytraceTest implements FabricClientGameTest {
             press(context, "Ray tracing  ");
             System.out.println("RT_COLD enable");
             context.clickScreenButton("gui.done");
-            context.waitFor(c -> c.gui.screen() != null
-                && c.gui.screen().getClass().getSimpleName().equals("Startup"));
+            interruptStartup(context);
             context.waitTicks(2);
             context.takeScreenshot("rt-cold-startup");
             context.waitForScreen(OptionsScreen.class);
@@ -373,8 +400,7 @@ public final class RaytraceTest implements FabricClientGameTest {
             coldDisabled(context, backend);
             return;
         }
-        context.waitFor(c -> c.gui.screen() != null
-            && c.gui.screen().getClass().getSimpleName().equals("Startup"));
+        context.waitFor(RaytraceTest::startupVisible);
         context.waitTicks(2);
         context.takeScreenshot(available ? "rt-startup" : "rt-unavailable");
         if (!available) {

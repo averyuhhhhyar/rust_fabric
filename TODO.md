@@ -120,8 +120,8 @@ Keep [dependency findings](DEFECTS.md) separate.
   require a Rust implementation of a Java interface. Use
   `cargo fabric --offline coverage --fabric --gaps --json` to export the
   remaining candidates by module, owner, member and JVM descriptor.
-  The 26.4.1 inventory has 1,989 candidates across 406 public types in 41
-  modules after accounting for 231 listener methods, 37 typed operations,
+  The 26.4.1 inventory has 1,983 candidates across 406 public types in 41
+  modules after accounting for 231 listener methods, 43 typed operations,
   11 specialized event adapters and 82 compiler-generated bridges.
   Start with transfer (284), renderer API (214), data generation (153)
   and networking (150). Verify each operation against a Java consumer or

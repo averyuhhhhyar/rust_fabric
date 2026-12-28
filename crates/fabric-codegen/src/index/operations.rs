@@ -77,6 +77,14 @@ const PEER: Owner = Owner(
     MOD,
     "net.fabricmc.fabric.api.modprotocol.v1.RemoteModVersionLookup",
 );
+const BLOCKS: Owner = Owner(
+    "fabric-api-lookup-api-v1",
+    "net.fabricmc.fabric.api.lookup.v1.block.BlockApiLookup",
+);
+const ENTITIES: Owner = Owner(
+    "fabric-api-lookup-api-v1",
+    "net.fabricmc.fabric.api.lookup.v1.entity.EntityApiLookup",
+);
 const TRI_TYPE: &str = "Lnet/fabricmc/fabric/api/util/TriState;";
 const RESULT_TYPE: &str = "Lnet/fabricmc/fabric/api/util/EventResult;";
 const NAMED_ID: &str = "(Ljava/lang/String;)Lnet/minecraft/resources/Identifier;";
@@ -85,6 +93,42 @@ const TEXT: &str = "()Ljava/lang/String;";
 /// One entry per Java declaration. A registration is queued and a returned
 /// protocol is owned. Neither operation exposes a live handle to the registry.
 pub const RUST_OPERATIONS: &[RustOperation] = &[
+    BLOCKS.method(
+        "registerForBlocks",
+        "(Lnet/fabricmc/fabric/api/lookup/v1/block/BlockApiLookup$BlockApiProvider;[Lnet/minecraft/world/level/block/Block;)V",
+        "content.block_provider",
+        "fabric::content::lookup::BlockLookup::register_for(BlockKey, fn(BlockQuery) -> Option<i32>) -> Result<(), RegistrationError>",
+    ),
+    BLOCKS.method(
+        "registerFallback",
+        "(Lnet/fabricmc/fabric/api/lookup/v1/block/BlockApiLookup$BlockApiProvider;)V",
+        "content.block_fallback",
+        "fabric::content::lookup::BlockLookup::register_fallback_for(BlockKey, fn(BlockQuery) -> Option<i32>) -> Result<(), RegistrationError>",
+    ),
+    BLOCKS.method(
+        "find",
+        "(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Ljava/lang/Object;)Ljava/lang/Object;",
+        "content.block_lookup",
+        "fabric::content::lookup::BlockLookup::find(&impl LookupLevel, BlockPos, Option<Direction>) -> Result<Option<i32>>",
+    ),
+    ENTITIES.method(
+        "registerForTypes",
+        "(Lnet/fabricmc/fabric/api/lookup/v1/entity/EntityApiLookup$EntityApiProvider;[Lnet/minecraft/world/entity/EntityType;)V",
+        "content.entity_provider",
+        "fabric::content::lookup::EntityLookup::register_for(MobKey, fn(EntityQuery) -> Option<i32>) -> Result<(), RegistrationError>",
+    ),
+    ENTITIES.method(
+        "registerFallback",
+        "(Lnet/fabricmc/fabric/api/lookup/v1/entity/EntityApiLookup$EntityApiProvider;)V",
+        "content.entity_fallback",
+        "fabric::content::lookup::EntityLookup::register_fallback_for(MobKey, fn(EntityQuery) -> Option<i32>) -> Result<(), RegistrationError>",
+    ),
+    ENTITIES.method(
+        "find",
+        "(Lnet/minecraft/world/entity/Entity;Ljava/lang/Object;)Ljava/lang/Object;",
+        "content.entity_lookup",
+        "fabric::content::lookup::EntityLookup::find(&impl AttachmentTarget, Option<Direction>) -> Result<Option<i32>>",
+    ),
     TRI.static_member(
         "TRUE",
         TRI_TYPE,
@@ -332,6 +376,18 @@ mod tests {
                 signatures.insert((op.owner, op.name, op.descriptor)),
                 "{}",
                 op.key
+            );
+        }
+        for (name, key) in [
+            ("Block", "content.block_fallback"),
+            ("Entity", "content.entity_fallback"),
+        ] {
+            let query = crate::lookup(&format!("{name}ApiLookup.registerFallback"))?;
+            assert_eq!(query.len(), 1);
+            assert_eq!(query[0].key, key);
+            assert_eq!(
+                crate::lookup(&format!("{name}Lookup::register_fallback_for"))?[0].key,
+                key
             );
         }
         let overloaded = crate::lookup("ModProtocolRegistry.register")?;

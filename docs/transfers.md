@@ -56,6 +56,35 @@ Providers are function pointers receiving owned inputs. Returning `None`
 allows Fabric to try another applicable provider. Consumers resolve every
 request again, including misses. Block queries avoid loading an absent chunk.
 
+## Supply a fallback for another mod's type
+
+You can extend your own lookup to support a block or entity registered
+outside your namespace. Supply its namespaced key during common initialization.
+The target can load later or be absent.
+
+```rust
+use fabric::content::{BlockKey, RegistrationError, lookup::BlockLookup};
+use fabric::minecraft::Direction;
+
+fn register_barrel() -> Result<(), RegistrationError> {
+    BlockLookup::parse("amber:height")?.register_fallback_for(
+        BlockKey::parse("minecraft:barrel")?,
+        |query| (query.side == Some(Direction::Up)).then_some(query.position.y),
+    )
+}
+```
+
+Use `EntityLookup::register_fallback_for` with a `MobKey` for an entity type.
+Fabric asks the direct provider first, even if it registered later. On a miss,
+fallbacks run in registration order until one returns a value. Returning
+`None` lets the next fallback try. A repeated fallback for the same lookup
+and target returns `RegistrationError::Duplicate`. Block and entity lookups
+can share a name. They have separate callback lists.
+
+The generated adapter checks the current type on the owning server thread
+before entering Rust. It retains only identifiers and callback slots. A
+replaced block or a removed entity cannot reuse a previous answer.
+
 ## Register a flowing liquid
 
 A liquid uses one fluid ID for its source and flowing states on Minecraft

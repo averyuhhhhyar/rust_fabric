@@ -1,5 +1,6 @@
 //! Fabric API lookups with an Integer result and a nullable Direction context.
-//! Register providers on this mod's own block and entity types. Consumers can
+//! Register direct providers for your own types and fallback providers for
+//! named types from any mod, including optional dependencies. Consumers can
 //! query compatible providers from other mods using their public identifiers.
 //! There is no result cache. A lookup resolves the current object on the owner
 //! thread and never implicitly loads an absent chunk.
@@ -162,6 +163,23 @@ impl<'a> BlockLookup<'a> {
         register(self.0, block.as_str(), Provider::Block(provider))
     }
 
+    /// Provide this mod's lookup on a named block type, including types
+    /// registered later by another mod. A direct provider gets first refusal.
+    /// Returning `None` continues Fabric's fallback chain. No result is cached.
+    pub fn register_fallback_for(
+        self,
+        target: BlockKey<'_>,
+        provider: fn(BlockQuery) -> Option<i32>,
+    ) -> Result<(), RegistrationError> {
+        if !fabric_bindings::CONTENT_BLOCK_FALLBACK {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[content.block_fallback]__");
+            std::hint::black_box(provider);
+            return std::hint::black_box(Err(RegistrationError::OutsideInitializer));
+        }
+        register(self.0, target.as_str(), Provider::BlockFallback(provider))
+    }
+
     /// Return None for an unloaded position, absent provider or declined request.
     pub fn find(
         self,
@@ -223,6 +241,23 @@ impl<'a> EntityLookup<'a> {
         register(self.0, mob.as_str(), Provider::Entity(provider))
     }
 
+    /// Provide this mod's lookup on a named entity type, including types
+    /// registered later by another mod. A direct provider gets first refusal.
+    /// Returning `None` continues Fabric's fallback chain. No result is cached.
+    pub fn register_fallback_for(
+        self,
+        target: MobKey<'_>,
+        provider: fn(EntityQuery) -> Option<i32>,
+    ) -> Result<(), RegistrationError> {
+        if !fabric_bindings::CONTENT_ENTITY_FALLBACK {
+            let _: crate::Result<()> =
+                fabric_bindings::omitted("__rustfabric_use_v2[content.entity_fallback]__");
+            std::hint::black_box(provider);
+            return std::hint::black_box(Err(RegistrationError::OutsideInitializer));
+        }
+        register(self.0, target.as_str(), Provider::EntityFallback(provider))
+    }
+
     /// Query the current entity without retaining it. Removed entities return None.
     pub fn find(
         self,
@@ -255,7 +290,9 @@ impl<'a> EntityLookup<'a> {
 
 enum Provider {
     Block(fn(BlockQuery) -> Option<i32>),
+    BlockFallback(fn(BlockQuery) -> Option<i32>),
     Entity(fn(EntityQuery) -> Option<i32>),
+    EntityFallback(fn(EntityQuery) -> Option<i32>),
 }
 
 impl Provider {
@@ -266,8 +303,12 @@ impl Provider {
             _ => return -1,
         };
         let value = match self {
-            Self::Block(provider) => provider(BlockQuery { position, side }),
-            Self::Entity(provider) => provider(EntityQuery { id, position, side }),
+            Self::Block(provider) | Self::BlockFallback(provider) => {
+                provider(BlockQuery { position, side })
+            }
+            Self::Entity(provider) | Self::EntityFallback(provider) => {
+                provider(EntityQuery { id, position, side })
+            }
         };
         value.map_or(0, |v| (1_i64 << 32) | i64::from(v as u32))
     }
@@ -299,7 +340,7 @@ pub(super) fn initialize(owner: &'static str, run: impl FnOnce() -> i32) -> i32 
         owner,
         seen: BTreeSet::new(),
         handlers: vec![],
-        bytes: b"RFL1".to_vec(),
+        bytes: b"RFL2".to_vec(),
     }));
     let status = run();
     let Phase::Open(definitions) = PHASE.replace(Phase::Closed) else {
@@ -323,7 +364,12 @@ fn register(key: ItemKey<'_>, target: &str, provider: Provider) -> Result<(), Re
         {
             return Err(RegistrationError::ForeignNamespace);
         }
-        let kind = u8::from(matches!(provider, Provider::Entity(_)));
+        let kind = match provider {
+            Provider::Block(_) => 0,
+            Provider::Entity(_) => 1,
+            Provider::BlockFallback(_) => 2,
+            Provider::EntityFallback(_) => 3,
+        };
         if batch.bytes.len() + 5 + name.len() + target.len() > 65536 {
             return Err(RegistrationError::DescriptorFull);
         }
@@ -391,6 +437,51 @@ mod tests {
         }
         assert!(side_index(Some(Direction::Unknown(1))).is_err());
         assert!(unpack(1).is_err());
+    }
+
+    #[test]
+    fn fallback_identity_is_separate_and_only_the_api_must_be_local() {
+        let key = ItemKey::parse("a:power").unwrap();
+        let foreign = "other:optional";
+        let block = || Provider::BlockFallback(|q| q.side.map(|_| q.position.y));
+        assert_eq!(
+            initialize("a", || {
+                register(key, foreign, block()).unwrap();
+                assert_eq!(
+                    register(key, foreign, block()),
+                    Err(RegistrationError::Duplicate)
+                );
+                assert_eq!(
+                    register(ItemKey::parse("other:power").unwrap(), foreign, block()),
+                    Err(RegistrationError::ForeignNamespace)
+                );
+                register(key, foreign, Provider::EntityFallback(|q| Some(q.id))).unwrap();
+                register(key, "a:local", Provider::Block(|_| None)).unwrap();
+                register(key, "a:local", block()).unwrap();
+                PHASE.with_borrow(|phase| {
+                    let Phase::Open(batch) = phase else {
+                        panic!("lookup registration ended early")
+                    };
+                    assert_eq!(batch.handlers.len(), 4);
+                    let first = b"RFL2\x02\x00\x07a:power\x00\x0eother:optional";
+                    assert!(batch.bytes.starts_with(first));
+                    assert_eq!(batch.bytes[first.len()], 3);
+                    let pos = BlockPos::new(0, -3, 0);
+                    assert_eq!(unpack(batch.handlers[0].call(0, pos, 0)).unwrap(), Some(-3));
+                    assert_eq!(unpack(batch.handlers[0].call(0, pos, -1)).unwrap(), None);
+                    assert_eq!(
+                        unpack(batch.handlers[1].call(i32::MIN, pos, -1)).unwrap(),
+                        Some(i32::MIN)
+                    );
+                });
+                -1
+            }),
+            -1
+        );
+        assert_eq!(
+            register(key, foreign, block()),
+            Err(RegistrationError::OutsideInitializer)
+        );
     }
 
     #[test]

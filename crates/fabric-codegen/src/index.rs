@@ -502,36 +502,6 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
     }
     for (key, rust, java) in [
         (
-            "content.block_provider",
-            "BlockLookup::register_for(BlockKey, fn(BlockQuery) -> Option<i32>)",
-            "block.BlockApiLookup.registerForBlocks",
-        ),
-        (
-            "content.entity_provider",
-            "EntityLookup::register_for(MobKey, fn(EntityQuery) -> Option<i32>)",
-            "entity.EntityApiLookup.registerForTypes",
-        ),
-        (
-            "content.block_lookup",
-            "BlockLookup::find(&impl LookupLevel, BlockPos, Option<Direction>) -> Result<Option<i32>>",
-            "block.BlockApiLookup.find",
-        ),
-        (
-            "content.entity_lookup",
-            "EntityLookup::find(&impl AttachmentTarget, Option<Direction>) -> Result<Option<i32>>",
-            "entity.EntityApiLookup.find",
-        ),
-    ] {
-        add(ApiEntry {
-            key: key.into(),
-            rust: format!("fabric::content::lookup::{rust}"),
-            java: format!("net.fabricmc.fabric.api.lookup.v1.{java}"),
-            module: "fabric-api-lookup-api-v1".into(),
-            behavior: None,
-        });
-    }
-    for (key, rust, java) in [
-        (
             "content.components",
             "register(&str) -> Result<ItemComponent<T>, RegistrationError>",
             "core.component.DataComponentType.builder",

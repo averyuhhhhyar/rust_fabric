@@ -113,6 +113,7 @@ public final class ContentTest {
             && item.getDescriptionId().equals(block.getDescriptionId()), "Shared block language key");
 
         var level = test.getLevel();
+        LookupChecks.verify(test);
         var support = new BlockPos(1, 0, 1);
         test.setBlock(support, Blocks.STONE);
         var player = test.makeMockServerPlayer(GameType.SURVIVAL);

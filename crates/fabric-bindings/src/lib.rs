@@ -335,6 +335,10 @@ pub const CONTENT_ENTITY_LOOKUP: bool = cfg!(rf_content_entity_lookup);
 pub const CONTENT_BLOCK_PROVIDER: bool = cfg!(rf_content_block_provider);
 #[doc(hidden)]
 pub const CONTENT_ENTITY_PROVIDER: bool = cfg!(rf_content_entity_provider);
+#[doc(hidden)]
+pub const CONTENT_BLOCK_FALLBACK: bool = cfg!(rf_content_block_fallback);
+#[doc(hidden)]
+pub const CONTENT_ENTITY_FALLBACK: bool = cfg!(rf_content_entity_fallback);
 
 #[cfg(rf_content_providers)]
 #[doc(hidden)]

@@ -1,6 +1,10 @@
 package dev.rustfabric.tests;
 
 import dev.rustfabric.play.ProtocolReceipt;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.util.Properties;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
@@ -8,6 +12,7 @@ import net.fabricmc.fabric.api.modprotocol.v1.ModProtocolIds;
 import net.fabricmc.fabric.api.modprotocol.v1.ModProtocolRegistry;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 
@@ -15,6 +20,15 @@ import net.minecraft.client.multiplayer.resolver.ServerAddress;
 // because Fabric freezes the protocol registry before the first connection.
 final class ProtocolTest {
     private ProtocolTest() {}
+
+    private static int loopbackPort() {
+        // Fabric connects to server.getPort(), which stays zero for a port-zero listen.
+        try (var socket = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            return socket.getLocalPort();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 
     static void run(ClientGameTestContext context, String mode) {
         if (System.getProperty("fabric-mod-protocol-v1.forceCompatibleClient") != null) {
@@ -39,7 +53,12 @@ final class ProtocolTest {
         }
         var settings = new Properties();
         settings.setProperty("server-ip", "127.0.0.1");
-        settings.setProperty("server-port", "0");
+        settings.setProperty("server-port", Integer.toString(loopbackPort()));
+        settings.setProperty("white-list", "true");
+        settings.setProperty("enable-status", "false");
+        settings.setProperty("enable-rcon", "false");
+        settings.setProperty("enable-query", "false");
+        settings.setProperty("max-players", "1");
         try (var server = context.worldBuilder().createServer(settings)) {
             if (rejectClient || rejectServer) {
                 expectRejection(context, server);
@@ -80,6 +99,7 @@ final class ProtocolTest {
                     || !reason.getNarrationMessage().getString().contains("Copper relay")) {
                 throw new AssertionError("Expected a protocol-specific rejection");
             }
+            game.gui.setScreen(new TitleScreen());
         });
     }
 }

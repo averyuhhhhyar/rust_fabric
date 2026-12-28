@@ -88,6 +88,26 @@ fn compare<R: Read + Seek>(
     Ok(())
 }
 
+// ZIP names are independent. Fabric mounts a directory tree, so a file
+// cannot also be a parent, even if the directory record is implicit.
+fn check_parents(path: &str, is_file: impl Fn(&str) -> bool) -> Result<()> {
+    for (slash, _) in path.match_indices('/') {
+        let parent = &path[..slash];
+        ensure!(
+            !is_file(parent),
+            "JAR file {parent} is also a directory in {path}"
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn check_paths<R: Read + Seek>(archive: &ZipArchive<R>) -> Result<()> {
+    for name in archive.file_names() {
+        check_parents(&name?, |parent| archive.index_for_name(parent).is_some())?;
+    }
+    Ok(())
+}
+
 /// The caller holds the per-output lock until the matching binding receipt
 /// has been published. No partial archive ever becomes a cache hit.
 pub(super) fn stage(
@@ -97,6 +117,11 @@ pub(super) fn stage(
     files: &Files<'_>,
     mut previous: Option<Verified>,
 ) -> Result<String> {
+    for (name, _, _) in entries(headers, files) {
+        check_parents(name, |parent| {
+            parent == manifest::PATH || files.contains_key(parent)
+        })?;
+    }
     // Only raw-copy members whose name, compression, length, bytes and CRC
     // were verified against this build. Removed files are never carried over.
     let mut reusable = BTreeMap::new();
@@ -170,6 +195,47 @@ mod tests {
         let hash = stage(&mut pending, path, headers, files, previous)?;
         pending.commit()?;
         Ok(hash)
+    }
+
+    #[test]
+    fn file_directory_collisions_fail_in_either_order() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let output = directory.path().join("mod.jar");
+        let headers = b"Manifest-Version: 1.0\r\n\r\n";
+        for (file, child) in [
+            (
+                "resourcepacks/extra/pack.mcmeta",
+                "resourcepacks/extra/pack.mcmeta/a",
+            ),
+            ("assets/mod", "assets/mod/items/key.json"),
+            ("pack.mcmeta", "pack.mcmeta/"),
+            ("META-INF", manifest::PATH),
+        ] {
+            let mut files = Files::new();
+            files.insert(file.into(), Cow::Borrowed(b"file"));
+            if child != manifest::PATH {
+                files.insert(child.into(), Cow::Borrowed(b""));
+            }
+            let error = publish(&output, headers, &files, None).unwrap_err();
+            let expected = format!("JAR file {file} is also a directory in {child}");
+            assert_eq!(error.to_string(), expected);
+            assert!(!output.try_exists()?);
+
+            for order in [[file, child], [child, file]] {
+                let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+                let options = SimpleFileOptions::default();
+                for name in order {
+                    if name.ends_with('/') {
+                        writer.add_directory(name, options)?;
+                    } else {
+                        writer.start_file(name, options)?;
+                    }
+                }
+                let archive = ZipArchive::new(writer.finish()?)?;
+                assert_eq!(check_paths(&archive).unwrap_err().to_string(), expected);
+            }
+        }
+        Ok(())
     }
 
     #[cfg(unix)]

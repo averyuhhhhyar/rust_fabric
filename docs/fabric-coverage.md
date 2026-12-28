@@ -40,9 +40,10 @@ members. Examples include [server commands](../java/bridge/ServerCommands.java.i
 [menus and key mappings](../tests/fixtures/lifecycle/gametests/java/dev/rustfabric/tests)
 and [content](../java/bridge/content). These need tests of the whole
 operation, including callback order, persistence, side and lifetime.
-For example, a mod can register a block lookup and return integers for
-its own block types. It still needs a distinct API to accept arbitrary
-Java payloads or provide a fallback for blocks from other mods.
+For example, a mod can register an integer lookup for its own block or
+entity and [supply fallbacks](transfers.md#supply-a-fallback-for-another-mods-type)
+for named types from other mods. Arbitrary Java payloads still need a
+distinct API.
 
 The [Rust fixture](../tests/fixtures/lifecycle/src/content.rs) declares
 items, blocks, a spawn egg, two mob types, attributes, goals, spawn rules
@@ -163,7 +164,7 @@ integration checks.
 | --- | ---: | ---: | ---: | ---: | --- |
 | `advancement-api-v1` | 3 + 3 | 6/24 | 3/3 | — | Extend replacement checks to typed criteria, display objects, rewards and multi-mod reloads |
 | `api-base` | 7 + 2 | 1/81 | — | 0/6 | Java consumer compatibility, custom invokers, phase constraints and tri-state conversions |
-| `api-lookup-api-v1` | 6 + 6 | 0/50 | — | — | Item and entity providers, cached lookup invalidation, third-party fallbacks |
+| `api-lookup-api-v1` | 6 + 6 | 0/50 | — | — | Item providers, arbitrary result types and cached lookup invalidation |
 | `biome-api-v1` | 10 + 5 | 0/128 | — | — | Configured and placed features, spawn costs and ordering across biome modifiers |
 | `block-api-v1` | 7 + 3 | 1/33 | 1/1 | — | Cross-mod fluid decisions, block state inheritance and support checks |
 | `block-getter-api-v2` | 2 + 0 | 0/4 | — | — | Block render data and safe read-only world views |
@@ -301,15 +302,15 @@ Each member has a `bindings` array of exact keys. A declaration with
 several keys contributes once to the bound count. The optional `adapter`
 field identifies one of the 11 specialized event routes. This field is
 separate from `bindings` and contributes nothing to the direct total.
-The optional `rust_operation` key links 37 protocol and decision
+The optional `rust_operation` key links 43 lookup, protocol and decision
 declarations to their typed Rust equivalents. The `callback_for` list
 identifies 231 abstract Fabric methods implemented by registered Rust
 listeners. One more listener interface, Minecraft's `ChatDecorator`,
 belongs to the game distribution.
 
 Run `cargo fabric --offline coverage --fabric --gaps --json` to list
-1,989 declarations that still need investigation across 406 types.
-These comprise 675 instance methods, 568 static methods, 465 abstract
+1,983 declarations that still need investigation across 406 types.
+These comprise 674 instance methods, 568 static methods, 460 abstract
 methods, 163 static fields, 58 enum constants, 52 constructors and
 eight instance fields. Compare each candidate with high-level Rust
 operations before adding an adapter. Real mod tests establish whether

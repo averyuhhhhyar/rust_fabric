@@ -628,6 +628,17 @@ mod tests {
             (Mode::Selected, vec!["content.entity_lookup"], false),
             (Mode::Selected, vec!["content.block_provider"], false),
             (Mode::Selected, vec!["content.entity_provider"], false),
+            (Mode::Selected, vec!["content.block_fallback"], false),
+            (Mode::Selected, vec!["content.entity_fallback"], false),
+            (
+                Mode::Selected,
+                vec![
+                    "content.block_provider",
+                    "content.block_fallback",
+                    "content.entity_fallback",
+                ],
+                false,
+            ),
             (Mode::Selected, vec!["content.components"], false),
             (Mode::Selected, vec!["content.component_read"], false),
             (Mode::Selected, vec!["content.components.default.v1"], false),
@@ -820,6 +831,14 @@ mod tests {
                 assert_eq!(
                     java.contains("registerForTypes("),
                     plan.includes("content.entity_provider")
+                );
+                let block = plan.includes("content.block_fallback");
+                let entity = plan.includes("content.entity_fallback");
+                assert_eq!(java.contains("blockFallbacks"), block);
+                assert_eq!(java.contains("entityFallbacks"), entity);
+                assert_eq!(
+                    java.matches("registerFallback(").count(),
+                    usize::from(block) + usize::from(entity)
                 );
                 assert!(!java.contains("net.minecraft.client.") && !java.contains("@ID@"));
             }

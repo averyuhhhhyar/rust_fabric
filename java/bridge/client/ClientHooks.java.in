@@ -12,6 +12,7 @@ import net.fabricmc.loader.api.FabricLoader;
 // @if startup
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.options.OptionsScreen;
 // @end
 
 /** Client lifecycle for this mod. Installed after its Rust initializer. */
@@ -22,7 +23,7 @@ public final class ClientHooks {
     private static boolean ready = true;
     // @if startup
     private static Startup.Labels progress;
-    private static boolean pending;
+    private static boolean pending, opening;
     // @end
     // @if ui
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("@ID@.properties");
@@ -103,6 +104,11 @@ public final class ClientHooks {
     // A screen can tick or receive input before the end-of-tick hook.
     // Check for replacement at either entry point, even under an overlay.
     static boolean startupPending() {
+        refreshStartup();
+        return pending || opening;
+    }
+
+    private static void refreshStartup() {
         // @if vulkan
         if (progress != null && VulkanBridge.takeRefresh()) {
             ready = false;
@@ -111,22 +117,45 @@ public final class ClientHooks {
             update(requested);
         }
         // @end
-        return pending;
+    }
+
+    private static void showStartup(Minecraft client) {
+        refreshStartup();
+        if (ready || disabled || requested == 0 || opening || client.gui.overlay() != null) return;
+
+        // Another screen can interrupt startup without replacing the device.
+        // Recheck the active destination once the other screen yields.
+        var current = client.gui.screen();
+        if (!pending && current instanceof Startup) return;
+        var next = Startup.destination(current);
+        var level = client.level;
+        boolean inGame = level != null && (next == null || next instanceof OptionsScreen);
+        if (!(next instanceof TitleScreen) && !inGame) return;
+
+        opening = true;
+        pending = false;
+        try {
+            var gpu = RenderSystem.getDevice().getDeviceInfo();
+            var screen = new Startup(next, progress, gpu.name(), gpu.driverInfo(),
+                gpu.backendName().equalsIgnoreCase("Vulkan"));
+            // The initial progress callback can reenter the client.
+            refreshStartup();
+            if (pending || ready || disabled || requested == 0 || level != client.level
+                    || client.gui.screen() != current || client.gui.overlay() != null) {
+                pending = !ready && !disabled;
+                return;
+            }
+            client.gui.setScreen(screen);
+        } finally {
+            opening = false;
+        }
     }
     // @end
 
     // @if lifecycle
     public static void tick(Minecraft client) {
         // @if startup
-        if (startupPending() && requested != 0 && client.gui.overlay() == null) {
-            var screen = Startup.destination(client.gui.screen());
-            if (screen instanceof TitleScreen || client.level != null) {
-                pending = false;
-                var gpu = RenderSystem.getDevice().getDeviceInfo();
-                client.gui.setScreen(new Startup(screen, progress, gpu.name(), gpu.driverInfo(),
-                    gpu.backendName().equalsIgnoreCase("Vulkan")));
-            }
-        }
+        showStartup(client);
         // @end
         // @if sections
         SectionStream.tick(client, ready && !disabled && (requested & 4) != 0);

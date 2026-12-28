@@ -267,7 +267,7 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":client-play-v1:install-minus2:negative-index-offset3:owner-peer-i64:codecs");
     digest.update(b":server-play-v2:bounded-bytes:session-i64:optional-owner");
     digest.update(
-        b":lookups-v1:RFL1:kind8:u16-api:u16-target:slot-id-xyz-face-i32:present32+value32",
+        b":lookups-v2:RFL2:kind8-block0-entity1-blockfallback2-entityfallback3:u16-api:u16-target:slot-id-xyz-face-i32:present32+value32",
     );
     digest.update(
         b":attribute-events-v1:context-type-name-base64:actor-name-effect-amount64-kind32-add",
@@ -471,6 +471,8 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.entity_lookup"
             | "content.block_provider"
             | "content.entity_provider"
+            | "content.block_fallback"
+            | "content.entity_fallback"
             | "content.lookups"
             | "content.lookup_read"
             | "content.components"
@@ -898,6 +900,10 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         graph.insert(
             format!("content.{endpoint}_provider"),
             vec!["content.providers".into(), format!("content.{kind}")],
+        );
+        graph.insert(
+            format!("content.{endpoint}_fallback"),
+            vec!["content.providers".into()],
         );
         graph.insert(
             format!("content.{endpoint}_lookup"),
@@ -1535,6 +1541,14 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         (
             "content_block_provider",
             plan.includes("content.block_provider"),
+        ),
+        (
+            "content_block_fallback",
+            plan.includes("content.block_fallback"),
+        ),
+        (
+            "content_entity_fallback",
+            plan.includes("content.entity_fallback"),
         ),
         (
             "content_entity_provider",
@@ -2281,6 +2295,43 @@ mod tests {
         let common = select(&["content.sound"])?;
         assert!(!common.includes(key) && !common.has_type("Minecraft"));
         assert!(common.includes("content.registry_tables"));
+        Ok(())
+    }
+
+    #[test]
+    fn lookup_fallbacks_do_not_require_local_content() -> Result<()> {
+        for (key, other) in [
+            ("content.block_fallback", "content.entity_fallback"),
+            ("content.entity_fallback", "content.block_fallback"),
+        ] {
+            let plan = select(&[key])?;
+            assert!(plan.includes("content.providers") && plan.includes("content.lookups"));
+            assert!(plan.has_type("Direction"));
+            for absent in [
+                other,
+                "content.block_provider",
+                "content.entity_provider",
+                "content.lookup_read",
+                "content.mobs",
+                "content.blocks",
+                "table.blocks",
+            ] {
+                assert!(!plan.includes(absent), "{absent}");
+            }
+            for only in [
+                "content.block_provider",
+                "content.entity_provider",
+                "content.block_lookup",
+                "content.entity_lookup",
+            ] {
+                assert!(!select(&[only])?.includes(key));
+            }
+            assert!(
+                !Selection::new(Mode::Full, Default::default())
+                    .plan()?
+                    .includes(key)
+            );
+        }
         Ok(())
     }
 

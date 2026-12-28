@@ -1496,6 +1496,7 @@ fn check_initializers(
 fn inspect(project: &Project, jar: &Path) -> Result<String> {
     let mut archive = ZipArchive::new(fs::File::open(jar)?)?;
     archive.validate_header_consistency()?;
+    jar::check_paths(&archive)?;
     let headers = manifest::encode(&project.package.metadata["fabric"], |path| {
         archive.index_for_name(path).is_some()
     })?;

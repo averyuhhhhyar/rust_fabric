@@ -356,6 +356,24 @@ fn check_distribution(platforms: &[&str], suffix: &str) -> Result<()> {
         "{reason}"
     );
 
+    // An authored directory colliding with a generated file can have
+    // valid ZIP headers, CRCs, metadata and bytecode.
+    fs::copy(&jar, &repacked)?;
+    let mut writer = ZipWriter::new_append(append()?)?;
+    writer.add_directory("resourcepacks/sample/", options)?;
+    writer.start_file("resourcepacks/sample/pack.mcmeta", options)?;
+    writer.write_all(b"{}")?;
+    writer.finish()?;
+    assert_eq!(inspect(&project, &repacked)?, libs[0].metadata.namespace);
+    let mut writer = ZipWriter::new_append(append()?)?;
+    writer.start_file("resourcepacks/sample/pack.mcmeta/extra", options)?;
+    writer.finish()?;
+    let reason = inspect(&project, &repacked).unwrap_err().to_string();
+    assert!(
+        reason.contains("JAR file resourcepacks/sample/pack.mcmeta is also a directory"),
+        "{reason}"
+    );
+
     let bad = tmp.path().join("edited.jar");
     let rejected = |name: &str, bytes: Option<&[u8]>, reason: &str| -> Result<()> {
         change_entry(&jar, &bad, name, bytes)?;

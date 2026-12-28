@@ -447,6 +447,17 @@ pub(super) fn register() -> Result<(), RegistrationError> {
             })
             .sound(BlockSound::Glass),
     )?;
+    let backup = BlockLookup::parse("rustfabric_lifecycle:backup")?;
+    backup.register_fallback_for(fabric::content::BlockKey::parse("minecraft:stone")?, |q| {
+        (q.side == Some(Direction::Up)).then_some(q.position.y)
+    })?;
+    backup.register_fallback_for(fabric::content::BlockKey::parse("minecraft:dirt")?, |q| {
+        q.side.is_none().then_some(i32::MIN)
+    })?;
+    EntityLookup::parse("rustfabric_lifecycle:backup")?.register_fallback_for(
+        MobKey::parse("minecraft:player").expect("vanilla player key"),
+        |q| (q.side == Some(Direction::North)).then_some(q.id),
+    )?;
     BlockLookup::parse(POWER)?.register_for(brick, |request| match request.side {
         Some(Direction::Down) => None,
         None => Some(i32::MIN),

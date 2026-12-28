@@ -56,6 +56,8 @@ fn main() {
         "content_entity_lookup",
         "content_block_provider",
         "content_entity_provider",
+        "content_block_fallback",
+        "content_entity_fallback",
         "content_attachment_observe",
         "content_biome_features",
         "content_has_placement",
