@@ -332,6 +332,12 @@ def main():
     )
     parser.add_argument("--json", type=Path, help="Write all field differences")
     parser.add_argument(
+        "--rustedit",
+        type=Path,
+        metavar="CATALOG",
+        help="Also check against RustEdit's expected presentation using the WorldEdit catalog",
+    )
+    parser.add_argument(
         "--coverage",
         type=Path,
         help="Use the generated coverage.json to separate probes from setup",
@@ -350,14 +356,32 @@ def main():
         candidate = load(args.candidate)
         compatible(stock, candidate, args.roundtrip, source_build=args.source_build)
         report = compare(stock[2], candidate[2])
+        if args.rustedit:
+            from editor_theme import themed
+
+            catalog = args.rustedit.read_bytes()
+            if (
+                args.coverage
+                and catalog != (args.coverage.parent / "catalog.json").read_bytes()
+            ):
+                raise ValueError(
+                    "Presentation and coverage require the same command catalog"
+                )
+            report["rustedit"] = themed(
+                stock[2], candidate[2], catalog, candidate[0]["version"], compare
+            )
         if args.source_build:
             report["source_revision"] = stock[0]["source_revision"]
             report["reference_jar"] = stock[0]["jar"]
             report["candidate_jar"] = candidate[0]["jar"]
         if args.coverage:
-            report["probes"] = probe_coverage(
-                report, args.coverage, args.stock / "commands.txt"
-            )
+            targets = [report]
+            if args.rustedit:
+                targets.append(report["rustedit"])
+            for result in targets:
+                result["probes"] = probe_coverage(
+                    result, args.coverage, args.stock / "commands.txt"
+                )
         files = {
             name: sorted(p.name for p in folder.glob("*.schem"))
             for name, folder in (("stock", args.stock), ("candidate", args.candidate))
@@ -367,9 +391,12 @@ def main():
     except (OSError, ValueError, KeyError) as e:
         parser.error(str(e))
     print_summary(report, args.limit)
+    if args.rustedit:
+        print("After applying the expected RustEdit presentation to command messages")
+        print_summary(report["rustedit"], args.limit)
     if args.json:
         args.json.write_text(json.dumps(report, indent=2) + "\n")
-    if report["mismatches"] or report.get("artifacts"):
+    if report.get("rustedit", report)["mismatches"] or report.get("artifacts"):
         raise SystemExit(1)
 
 
