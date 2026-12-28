@@ -74,6 +74,7 @@ OBSERVATIONS = {
     "EventBusChecks": 8,
     "PackedChunkChecks": 25,
     "PathChecks": 14,
+    "AdapterChecks": 14,
     "StringChecks": 8,
     "ContextChecks": 16,
     "VectorChecks": 9,
@@ -670,6 +671,15 @@ CHECKS = {
     ],
     "PackedChunkChecks": ["com.sk89q.worldedit.world.chunk.PackedIntArrayReader"],
     "PathChecks": ["com.sk89q.worldedit.util.io.file.MorePaths"],
+    "AdapterChecks": [
+        "com.sk89q.worldedit.util.function.LevenshteinDistance",
+        "com.sk89q.worldedit.util.WeightedChoice",
+        "com.sk89q.worldedit.world.biome.Biomes",
+        "com.sk89q.worldedit.util.gson.GsonUtil",
+        "com.sk89q.worldedit.util.gson.BlockVectorAdapter",
+        "com.sk89q.worldedit.util.gson.VectorAdapter",
+        "com.sk89q.worldedit.util.WeightedChoice$Choice",
+    ],
     "StringChecks": ["com.sk89q.util.StringUtil"],
     "ContextChecks": ["com.sk89q.worldedit.internal.util.LogManagerCompat"]
     + [
@@ -903,6 +913,7 @@ EXPORTS = {
     "SideEffectsChecks": ("SideEffects", "SideEffectSet"),
     "EventBusChecks": ("EventDispatch", "EventBus"),
     "ContextChecks": ("LegacyArguments", "CommandContext"),
+    "AdapterChecks": ("Strings", "LevenshteinDistance"),
     "StringChecks": ("Strings", "StringUtil"),
     "SorterChecks": ("VectorSort", "RegionOptimizedVectorSorter"),
     "SnapshotStreamChecks": ("SnapshotStorage", "LegacyChunkStore"),
