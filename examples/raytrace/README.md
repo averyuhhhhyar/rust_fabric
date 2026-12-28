@@ -45,20 +45,23 @@ For fewer lighting pixels, try **Third** and **1** sample. For finer edges, try 
 
 ## Validate on Linux
 
-Run the [test script](../../scripts/test-vulkan.sh) on a real Vulkan GPU with a graphical session, Bash, Python 3 and GNU coreutils. **Run one Minecraft client at a time.** Wait for the regular run to finish before starting the synchronization check, including across worktrees that share the GPU.
+Run the [test script](../../scripts/test-vulkan.sh) on a real Vulkan GPU with a graphical session, Bash, Python 3 and GNU coreutils. **Run one Minecraft client at a time.** Wait for each run to finish before starting the next, including across worktrees that share the GPU.
 
 The regular run uses one validation JAR for a Vulkan world, a Vulkan run with ray queries deliberately unavailable, and an OpenGL control. The second command requires the Khronos validation layer and enables synchronization checks. It checks the loader log for layer insertion on the Vulkan instance and device. Its [test mixin](../../tests/gametests/raytrace/java/dev/rustfabric/tests/mixin/MarkerControl.java) disables the game's overlapping AMD diagnostic marker writes. The normal Vulkan run keeps the game's feature selection intact.
 
 ```sh
 bash scripts/test-vulkan.sh
 bash scripts/test-vulkan.sh --sync
+bash scripts/test-vulkan.sh --cold
 ```
+
+The optional `--cold` test starts with ray tracing disabled in a new profile. It checks that the world opens without entering the renderer. It then enables ray tracing in Options, waits for shader preparation, and verifies that disabling and re-enabling stops and resumes frame calls without a second compilation.
 
 The script reads Cargo's target directory and the package version from `cargo metadata`. Each invocation prints a fresh directory under `<target>/audit`, or under `RUST_FABRIC_TEST_ROOT` if you set it to an absolute path. The directory contains the validation JAR, `build.log` and one log per mode, such as `vulkan.log`.
 
 When redirecting either directory, choose a private location outside the checkout so game logs, profiles and screenshots stay out of version control.
 
-Each mode gets a fresh [GameTest profile](../../docs/testing.md). After a successful check the script moves screenshots into `<mode>-screenshots` and removes that mode's disposable client and world. Failed and interrupted profiles remain in the printed directory for diagnosis. Add `--keep` to either command to retain successful profiles too. In retained profiles, look under `raytrace/client-<backend>/screenshots`.
+Each mode gets a fresh [GameTest profile](../../docs/testing.md). After a successful check the script moves screenshots into `<mode>-screenshots` and removes that mode's disposable client and world. Failed and interrupted profiles remain in the printed directory for diagnosis. Add `--keep` to any command to retain successful profiles too. In retained profiles, look under `raytrace/client-<backend>/screenshots`.
 
 The [fixture](../../tests/gametests/raytrace/java/dev/rustfabric/tests/RaytraceTest.java) checks the graphics backend at startup and again inside the world. It also checks Fancy graphics, unlimited FPS and VSync off. It waits for the scene and adjacent chunks, checks the blocks the client received, and waits for lighting and rendering to finish.
 

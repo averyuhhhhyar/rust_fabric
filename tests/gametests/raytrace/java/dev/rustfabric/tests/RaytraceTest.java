@@ -300,11 +300,79 @@ public final class RaytraceTest implements FabricClientGameTest {
         }
     }
 
+    private static long worldFrames() {
+        long current = calls();
+        if (current == -1L || (int)current != 0)
+            throw new AssertionError("Expected the world renderer only, saw " + current);
+        return current >>> 32;
+    }
+
+    // With persisted settings off the title appears without a Startup screen.
+    // Exercise the first compilation from a live level, then a warm restart.
+    private static void coldDisabled(ClientGameTestContext context, String backend) {
+        context.waitForScreen(TitleScreen.class);
+        context.runOnClient(RaytraceTest::configureVideo);
+        context.waitTicks(15);
+        if (calls() != 0) throw new AssertionError("Cold-disabled title entered Rust");
+        System.out.println("RT_COLD title calls=0");
+        try (var world = context.worldBuilder().create()) {
+            context.waitFor(RaytraceTest::playerLoaded, TestServerConnection.DEFAULT_CHUNK_LOAD_TIMEOUT);
+            world.getConnection().waitForChunksRender(false);
+            context.runOnClient(c -> {
+                verifyVideo(c, backend);
+                if (Boolean.getBoolean("rustfabric.tests.fullHd")) c.getWindow().setWindowed(1920, 1080);
+            });
+            context.waitTicks(15);
+            verifyIdle(context);
+            if (calls() != 0) throw new AssertionError("Cold-disabled world entered Rust");
+            System.out.println("RT_COLD world calls=0");
+            context.takeScreenshot("rt-cold-disabled");
+
+            options(context);
+            press(context, "Ray tracing  ");
+            System.out.println("RT_COLD enable");
+            context.clickScreenButton("gui.done");
+            context.waitFor(c -> c.gui.screen() != null
+                && c.gui.screen().getClass().getSimpleName().equals("Startup"));
+            context.waitTicks(2);
+            context.takeScreenshot("rt-cold-startup");
+            context.waitForScreen(OptionsScreen.class);
+            context.clickScreenButton("gui.done");
+            context.waitFor(c -> worldFrames() > 0);
+            context.waitTicks(24);
+            long active = worldFrames();
+            System.out.println("RT_COLD active world=" + active);
+            context.takeScreenshot("rt-cold-active");
+
+            options(context);
+            press(context, "Ray tracing  ");
+            closeOptions(context);
+            context.waitTicks(5);
+            verifyIdle(context);
+            long stopped = worldFrames();
+            if (stopped < active || active == 0) throw new AssertionError("Lost rendering state");
+            System.out.println("RT_COLD disabled world=" + stopped);
+
+            options(context);
+            press(context, "Ray tracing  ");
+            closeOptions(context);
+            context.waitFor(c -> worldFrames() > stopped);
+            context.waitTicks(10);
+            System.out.println("RT_COLD resumed world=" + worldFrames());
+        }
+        System.out.println("RF_RAYTRACE_TEST_COMPLETE");
+    }
+
     @Override
     public void runTest(ClientGameTestContext context) {
         String backend = context.computeOnClient(c -> RenderSystem.getDevice().getDeviceInfo().backendName());
         boolean available = backend.equalsIgnoreCase("Vulkan")
             && !Boolean.getBoolean("rustfabric.vulkan.disableRayQuery");
+        if (Boolean.getBoolean("rustfabric.tests.coldDisabled")) {
+            if (!available) throw new AssertionError("Cold startup requires Vulkan ray queries");
+            coldDisabled(context, backend);
+            return;
+        }
         context.waitFor(c -> c.gui.screen() != null
             && c.gui.screen().getClass().getSimpleName().equals("Startup"));
         context.waitTicks(2);

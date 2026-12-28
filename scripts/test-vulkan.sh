@@ -7,14 +7,20 @@ cd "$(dirname "$0")/.."
 # four-byte marker repeatedly. Run this separate control to expose sync issues
 # in the mod without exhausting the layer's duplicate limit on those markers.
 sync=false
+cold=false
 keep=false
 for arg in "$@"; do
     case "$arg" in
         --sync) sync=true ;;
+        --cold) cold=true ;;
         --keep) keep=true ;;
-        *) echo "Usage: scripts/test-vulkan.sh [--sync] [--keep]" >&2; exit 2 ;;
+        *) echo "Usage: scripts/test-vulkan.sh [--sync|--cold] [--keep]" >&2; exit 2 ;;
     esac
 done
+if $sync && $cold; then
+    echo 'Run --sync and --cold separately' >&2
+    exit 2
+fi
 
 # Match Cargo Fabric even when the workspace changes version or redirects
 # target-dir through an environment variable or Cargo configuration.
@@ -48,6 +54,12 @@ test_client() {
     fi
     local flags=${JAVA_TOOL_OPTIONS:-}
     case "$mode" in
+        cold)
+            local config="$profile/raytrace/client-$renderer/config"
+            mkdir -p -- "$config"
+            printf 'enabled=false\n' >"$config/rust-raytrace.properties"
+            flags+=" -Drustfabric.tests.coldDisabled=true -Drustfabric.tests.fullHd=true"
+            ;;
         sync) flags+=" -Drustfabric.tests.noAmdMarkers=true -Drustfabric.tests.fullHd=true" ;;
         unavailable) flags+=" -Drustfabric.vulkan.disableRayQuery=true" ;;
     esac
@@ -68,6 +80,21 @@ test_client() {
     fi
     grep -q 'RT_IDLE transitions=0' "$log"
     case "$mode" in
+        cold)
+            # A frame counter alone would miss eager device or shader work.
+            awk '
+                /RT_COLD enable$/ { enabled++ }
+                /^RUST_RAYTRACE_/ && !enabled { early=1 }
+                /^RUST_RAYTRACE_DEVICE / { devices++ }
+                /^RUST_RAYTRACE_PIPELINES count=3 ms=[1-9][0-9]*$/ { compiled++ }
+                END { exit early || enabled != 1 || devices != 1 || compiled != 1 }
+            ' "$log"
+            [[ $(grep -c 'RT_IDLE transitions=0' "$log") == 2 ]]
+            grep -q 'RT_COLD resumed world=[1-9]' "$log"
+            grep -q '^RUST_RAYTRACE_TERRAIN ' "$log"
+            [[ $(grep -c '^RUST_RAYTRACE_RELEASED$' "$log") == 1 ]]
+            [[ $(grep -Ec '^RUST_RAYTRACE_MEMORY dedicated_peak_bytes=[1-9][0-9]* dedicated_live_bytes=0$' "$log") == 1 ]]
+            ;;
         vulkan|sync)
             for marker in DEVICE PIPELINES ACCELERATION TERRAIN; do
                 grep -q "^RUST_RAYTRACE_$marker" "$log"
@@ -127,7 +154,9 @@ test_client() {
     fi
 }
 
-if $sync; then
+if $cold; then
+    test_client vulkan cold
+elif $sync; then
     export VK_LOADER_DEBUG=layer
     export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
     export VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
