@@ -3,7 +3,7 @@
 
 //! Piston advances to the next argument as soon as a value converts.
 //! In particular, a single compass letter already names a direction.
-use super::{Context, ExtractedArg, ITEM_DIRECTIONS, Suggestions, byte_index, quote, ranged};
+use super::{Context, ExtractedArg, ITEM_DIRECTIONS, Suggestions, after, ranged};
 use crate::command::{
     arguments::{Arguments, FlagRules, direction},
     selection::PLACEMENT_TYPES,
@@ -14,20 +14,6 @@ use fabric::server::commands::Position;
 const ORTHOGONAL: &[&str] = &[
     "back", "down", "east", "forward", "left", "me", "north", "right", "south", "up", "west",
 ];
-
-pub(super) fn after(input: &str, last: &ExtractedArg, words: &[&str]) -> Suggestions {
-    let (start, prefix) = if last.unclosed_quote {
-        let start = byte_index(input, last.start).expect("start of quoted word");
-        let mark = input[start..].chars().next().expect("opening quote");
-        (start, quote(&last.text, mark).expect("valid quote"))
-    } else {
-        (input.len(), String::new())
-    };
-    Suggestions::replace(
-        start,
-        words.iter().map(|s| format!("{prefix} {s}")).collect(),
-    )
-}
 
 fn valid_number(word: &str) -> bool {
     crate::util::numbers::integer(word).is_some()
@@ -216,7 +202,7 @@ mod tests {
     fn unfinished_numeric_quote_closes_before_the_next_argument() {
         let input = "1 '2";
         let args = crate::internal::command::parse(input, true).unwrap();
-        let result = after(input, args.last().unwrap(), &["south"]);
+        let result = after(input, args.last().unwrap(), ["south"]);
         assert_eq!(result.start(), 2);
         assert_eq!(result.choices(), ["'2' south"]);
     }

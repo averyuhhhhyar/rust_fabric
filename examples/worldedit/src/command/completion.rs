@@ -4,7 +4,11 @@
 //! offsets and nested block properties must survive the Brigadier round trip.
 mod blocks;
 mod directions;
-use super::{Context, Handler, Spec, lookup, schematic};
+use super::{
+    Context, Handler, Spec,
+    arguments::{Arguments, FlagRules},
+    lookup, schematic,
+};
 use crate::{
     internal::command::{ExtractedArg, escape, parse, quote},
     util::string::byte_index,
@@ -127,46 +131,24 @@ pub(super) fn complete(
     };
     while let Handler::Group(children) = spec.handler {
         let Some((child, rest)) = preceding.split_first() else {
-            if spec.literals[0] == "brush" {
-                // Piston lists canonical names only. An exact spelling,
-                // including an alias, progresses to the first argument and
-                // inserts a space without replacing what the player typed.
-                if let Some(brush) = children
-                    .iter()
-                    .find(|s| s.literals.contains(&last.text.as_ref()))
-                {
-                    if !brush.permitted(source)? {
-                        return Ok(empty());
-                    }
-                    let mut words = choices(source, brush, &[], "")?;
-                    for word in &mut words {
-                        word.insert(0, ' ');
-                    }
-                    return Ok(Suggestions::replace(input.len(), words));
+            // SubCommandPart accepts exact aliases, but only advertises
+            // primary names. Check permission before any child suggestions.
+            if let Some(child) = children
+                .iter()
+                .find(|s| s.literals.contains(&last.text.as_ref()))
+            {
+                if !child.permitted(source)? {
+                    return Ok(empty());
                 }
-                let prefix = last.text.to_ascii_lowercase();
-                let mut words = Vec::new();
-                for brush in children {
-                    let name = brush.literals[0];
-                    if name.starts_with(&prefix) && brush.permitted(source)? {
-                        words.push(name.to_owned());
-                    }
-                }
-                return Ok(ranged(input, last, words));
+                let words = choices(source, child, &[], "")?;
+                return Ok(after(input, last, words));
             }
-            if spec.literals[0] == "worldedit" && last.text == "ver" {
-                return Ok(empty());
-            }
+            let matches = crate::internal::command::longer_prefix(&last.text);
             let mut names = Vec::new();
             for command in children {
-                if command.permitted(source)? {
-                    let literals =
-                        if matches!(spec.literals[0], "tool" | "superpickaxe" | "worldedit") {
-                            &command.literals[..1]
-                        } else {
-                            command.literals
-                        };
-                    names.extend(starting_with(literals, last.text.as_ref()));
+                let name = command.literals[0];
+                if matches(name) && command.permitted(source)? {
+                    names.push(name.to_owned());
                 }
             }
             return Ok(ranged(input, last, names));
@@ -186,25 +168,26 @@ pub(super) fn complete(
     if preceding.iter().any(|word| word.text.is_empty()) {
         return Ok(empty());
     }
-    if spec.literals[0] == "load" && !preceding.is_empty() {
-        let [name] = preceding else {
-            return Ok(empty());
-        };
-        if !schematic::present(source, &name.text) {
+    if spec.literals[0] == "load" {
+        if let [name] = preceding {
+            if !schematic::present(source, &name.text) {
+                return Ok(empty());
+            }
+            return Ok(ranged(
+                input,
+                last,
+                schematic::formats_for_argument(&last.text),
+            ));
+        }
+        if !preceding.is_empty() {
             return Ok(empty());
         }
+        if !last.text.is_empty() && schematic::present(source, &last.text) {
+            return Ok(after(input, last, schematic::formats_for_argument("")));
+        }
     }
-    if spec.literals[0] == "load"
-        && preceding.is_empty()
-        && !last.unclosed_quote
-        && !last.text.is_empty()
-        && schematic::present(source, &last.text)
-    {
-        let formats = schematic::suggest_format("")
-            .into_iter()
-            .map(|name| format!(" {name}"))
-            .collect();
-        return Ok(Suggestions::replace(input.len(), formats));
+    if spec.literals[0] == "save" {
+        return Ok(save(input, preceding, last, spec.flags));
     }
     if mask_flag(spec, &last.text) {
         let mut names = mask_choices(source, "", false)?;
@@ -227,7 +210,7 @@ pub(super) fn complete(
         && preceding.iter().all(|word| word.text == "-h")
         && super::performance::effect(&last.text).is_some()
     {
-        return Ok(directions::after(input, last, &super::performance::STATES));
+        return Ok(after(input, last, super::performance::STATES));
     }
     if spec.literals[0] == "/pos" && last.text == "-s" {
         let names = super::selection::positions::CHOICES
@@ -299,6 +282,62 @@ fn item_exists(source: &mut Context, input: &str) -> fabric::Result<bool> {
     Ok(matches!(name.as_str(), "hand" | "offhand")
         || items.id(&name).is_some()
         || items.id(&format!("minecraft:{name}")).is_some())
+}
+
+fn after(
+    input: &str,
+    last: &ExtractedArg,
+    words: impl IntoIterator<Item = impl std::fmt::Display>,
+) -> Suggestions {
+    let (start, prefix) = if last.unclosed_quote {
+        let start = byte_index(input, last.start).expect("start of quoted word");
+        let mark = input[start..].chars().next().expect("opening quote");
+        (start, quote(&last.text, mark).expect("valid quote"))
+    } else {
+        (input.len(), String::new())
+    };
+    Suggestions::replace(
+        start,
+        words.into_iter().map(|s| format!("{prefix} {s}")).collect(),
+    )
+}
+
+fn registry(preceding: &[ExtractedArg], last: &str, flags: FlagRules) -> Vec<String> {
+    let words = preceding.iter().map(|arg| arg.text.as_ref());
+    if Arguments::parse_list(words, flags, Some(super::registry::name))
+        .is_ok_and(|prior| prior.remaining() == 0)
+    {
+        return literals(super::registry::NAMES.iter().copied(), last);
+    }
+    Vec::new()
+}
+
+fn save(
+    input: &str,
+    preceding: &[ExtractedArg],
+    last: &ExtractedArg,
+    flags: FlagRules,
+) -> Suggestions {
+    let prior = preceding.iter().map(|arg| arg.text.as_ref());
+    let word = last.text.as_ref();
+    let empty = || Suggestions::replace(input.len(), Vec::new());
+    if word.starts_with('-') {
+        let unused = flags.suggest(prior.clone(), word);
+        if !unused.is_empty() && word != "-f" {
+            return ranged(input, last, unused);
+        }
+    }
+    // A bound filename or following switch starts a fresh format.
+    let Ok(args) = Arguments::parse(prior.chain([word]), flags) else {
+        return empty();
+    };
+    match args.remaining() {
+        1 if !word.is_empty() => after(input, last, schematic::formats_for_argument("")),
+        2 if word != "-f" || !args.flag('f') => {
+            ranged(input, last, schematic::formats_for_argument(word))
+        }
+        _ => empty(),
+    }
 }
 
 fn ranged(input: &str, last: &ExtractedArg, mut choices: Vec<String>) -> Suggestions {
@@ -617,12 +656,6 @@ fn choices(
         return biome_choices(source, spec.literals[0] == "/replacebiome", preceding, last);
     }
     Ok(match spec.literals[0] {
-        "save" | "load"
-            if spec.usage.contains("[format]")
-                && preceding.iter().any(|word| word.text != "-f") =>
-        {
-            schematic::suggest_format(last)
-        }
         "load" | "delete" if spec.usage.contains("<schematic>") => schematic::suggest(source, last),
         "/drawsel" | "/fast" | "/" if preceding.is_empty() => {
             literals(super::performance::STATES, last)
@@ -669,9 +702,7 @@ fn choices(
             blocks::pattern(source, last)?
         }
         "remove" if preceding.is_empty() => super::entities::suggestions(last),
-        "/registry" if preceding.is_empty() => {
-            starting_with(super::registry::NAMES, &last.to_lowercase())
-        }
+        "/registry" => registry(preceding, last, spec.flags),
         "/update" if preceding.is_empty() => super::update::suggest(last),
         _ if spec.usage.contains("mask") => mask_choices(source, last, false)?,
         _ => Vec::new(),
@@ -717,6 +748,56 @@ fn biome_mask(keys: &[Biome], input: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn save_inserts_after_bound_names_and_switches_and_replaces_only_partial_formats() {
+        let flags = FlagRules::from_usage("[-f] <filename> [format]");
+        let suggest = |input: &str| {
+            let args = parse(input, true).unwrap();
+            let (last, prior) = args.split_last().unwrap();
+            save(input, prior, last, flags)
+        };
+        for input in ["file", "-f file", "file -f", r#""Two Cubes""#] {
+            let choices = suggest(input);
+            assert_eq!(choices.start(), input.len(), "{input}");
+            assert_eq!(choices.choices().len(), 8);
+            assert!(choices.choices().iter().all(|s| s.starts_with(' ')));
+        }
+        let quoted = suggest(r#""Two C"#);
+        assert_eq!(quoted.start(), 0);
+        assert!(quoted.choices().iter().any(|s| s == r#""Two C" sponge"#));
+        for input in [
+            "file sponge",
+            "file -f schem",
+            "-f file mce",
+            "file sponge.2 s",
+            "file -f -f",
+            "-f",
+        ] {
+            assert!(suggest(input).choices().is_empty(), "{input}");
+        }
+        assert_eq!(suggest("file -f MC").choices(), ["mcedit", "mce"]);
+        assert_eq!(suggest("file -").choices(), ["-f"]);
+        assert_eq!(suggest("file ").choices().len(), 8);
+    }
+
+    #[test]
+    fn registry_completion_consumes_only_valid_preceding_page_options() {
+        let flags = lookup("/registry").unwrap().flags;
+        for (input, n) in [
+            ("ı", 2),
+            ("İT", 2),
+            ("BLOCK_TYPE", 0),
+            ("-p 2 b", 4),
+            ("-p invalid b", 0),
+            ("biome_type b", 0),
+            ("-- i", 2),
+        ] {
+            let args = parse(input, true).unwrap();
+            let (last, prior) = args.split_last().unwrap();
+            assert_eq!(registry(prior, &last.text, flags).len(), n, "{input}");
+        }
+    }
 
     #[test]
     fn selectors_only_complete_unconsumed_primary_keys() {

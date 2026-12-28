@@ -27,17 +27,22 @@ fn format_name(name: Option<&str>) -> Result<&'static str> {
         return Err(Error::usage("Not enough arguments."));
     }
     let name = name.unwrap_or("sponge");
+    format_alias(name).ok_or_else(|| {
+        Error::bad_value(
+            "[format]",
+            format!("Not a valid schematic format: {name}"),
+            "any clipboard format",
+        )
+    })
+}
+
+fn format_alias(input: &str) -> Option<&'static str> {
+    // ClipboardFormats.findByAlias trims Java String.trim() whitespace.
+    let name = input.trim_matches(|c| c <= ' ').to_lowercase();
     FORMATS
         .iter()
-        .find(|(_, aliases)| aliases.iter().any(|s| s.eq_ignore_ascii_case(name)))
+        .find(|(_, aliases)| aliases.contains(&name.as_str()))
         .map(|(display, _)| *display)
-        .ok_or_else(|| {
-            Error::bad_value(
-                "[format]",
-                format!("Not a valid schematic format: {name}"),
-                "any clipboard format",
-            )
-        })
 }
 
 pub(super) fn formats(call: &mut Call, args: &mut Arguments) -> Result<()> {
@@ -49,7 +54,16 @@ pub(super) fn formats(call: &mut Call, args: &mut Arguments) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn suggest_format(prefix: &str) -> Vec<String> {
+/// Once a format binds, Piston advances past the final argument.
+/// A bare converter can still suggest longer forms of that alias.
+pub(super) fn formats_for_argument(prefix: &str) -> Vec<String> {
+    if format_alias(prefix).is_some() {
+        return Vec::new();
+    }
+    suggest_format(prefix)
+}
+
+fn suggest_format(prefix: &str) -> Vec<String> {
     let matches = crate::internal::command::longer_prefix(prefix);
     FORMATS
         .iter()
@@ -215,6 +229,17 @@ pub(super) fn share(call: &mut Call, args: &mut Arguments) -> Result<()> {
 #[cfg(test)]
 mod completions {
     use super::*;
+    #[test]
+    fn bound_format_aliases_end_the_argument_even_with_longer_names() {
+        for alias in ["sponge", "SPONGE", "mce", "schem", " sPonGe.2 "] {
+            assert!(formats_for_argument(alias).is_empty());
+            assert!(format_name(Some(alias)).is_ok());
+        }
+        assert_eq!(formats_for_argument("MC"), ["mcedit", "mce"]);
+        assert_eq!(formats_for_argument("sche"), ["schematic", "schem"]);
+        assert!(format_name(Some("mcedİt")).is_err());
+    }
+
     #[test]
     fn piston_keeps_original_spelling_and_only_longer_aliases() {
         for prefix in ["sp", "SP", "ſp"] {
