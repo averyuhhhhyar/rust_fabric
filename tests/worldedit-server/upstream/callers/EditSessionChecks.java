@@ -63,6 +63,15 @@ import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.math.Vector3;
 import com.sk89q.worldedit.regions.AbstractRegion;
 import com.sk89q.worldedit.regions.CuboidRegion;
+import com.sk89q.worldedit.function.factory.Deform;
+import com.sk89q.worldedit.regions.TransformRegion;
+import com.sk89q.worldedit.regions.selector.limit.PermissiveSelectorLimits;
+import com.sk89q.worldedit.regions.factory.RegionFactory;
+import com.sk89q.worldedit.regions.factory.CuboidRegionFactory;
+import com.sk89q.worldedit.regions.factory.CylinderRegionFactory;
+import com.sk89q.worldedit.regions.factory.FixedHeightCuboidRegionFactory;
+import com.sk89q.worldedit.regions.factory.FixedHeightCylinderRegionFactory;
+import com.sk89q.worldedit.regions.factory.SphereRegionFactory;
 import com.sk89q.worldedit.regions.EllipsoidRegion;
 import com.sk89q.worldedit.regions.FlatRegion;
 import com.sk89q.worldedit.regions.NullRegion;
@@ -2237,6 +2246,90 @@ public final class EditSessionChecks {
     }
 
     @SuppressWarnings("deprecation")
+    private static void factories(WorldEdit api) throws Exception {
+        var center = BlockVector3.at(-5, 7, 3);
+        var factories = List.<RegionFactory>of(new CuboidRegionFactory(), new CylinderRegionFactory(5.75),
+                new FixedHeightCuboidRegionFactory(8, -1), new FixedHeightCylinderRegionFactory(-2, 8),
+                new SphereRegionFactory());
+        for (var factory : factories) {
+            var shape = factory.createCenteredAt(center, 2.75);
+            System.out.println("RF_RESULT factory-shape " + factory.getClass().getSimpleName() + " "
+                    + shape.getMinimumPoint() + " " + shape.getMaximumPoint() + " " + shape.getVolume()
+                    + " " + shape.contains(center.add(2, 0, 1)));
+        }
+        assert new CuboidRegionFactory().createCenteredAt(center, -0.5).getVolume() == 1;
+        var special = new CylinderRegionFactory(Double.NaN).createCenteredAt(center, 2);
+        assert special.getMinimumPoint().y() == center.y();
+        try {
+            new CuboidRegionFactory().createCenteredAt(center, -1);
+            throw new AssertionError("negative apothem");
+        } catch (IllegalArgumentException expected) {
+            assert expected.getMessage() != null;
+        }
+        var limits = PermissiveSelectorLimits.getInstance();
+        assert limits == PermissiveSelectorLimits.getInstance();
+        System.out.println("RF_RESULT factory-limits " + limits.getPolygonVertexLimit() + " " + limits.getPolyhedronVertexLimit());
+
+        var base = new CuboidRegion(center, center.add(2, 1, 1));
+        var mirror = new ScaleAndTranslateTransform(Vector3.at(0.5, -0.5, 2.5), Vector3.at(-1, 1.5, 3));
+        var view = new TransformRegion(base, mirror);
+        assert view.getRegion() == base && view.getTransform() == mirror && view.getVolume() == base.getVolume();
+        System.out.println("RF_RESULT factory-transform " + view.getMinimumPoint() + " " + view.getMaximumPoint()
+                + " " + view.getWidth() + ":" + view.getHeight() + ":" + view.getLength() + " " + view.getCenter()
+                + " " + view.contains(BlockVector3.at(5, 11, 12)) + " " + view.polygonize(4));
+        var it = view.iterator();
+        var first = it.next();
+        view.setTransform(new com.sk89q.worldedit.math.transform.Identity());
+        assert it.hasNext();
+        var second = it.next();
+        assert view.contains(center);
+        System.out.println("RF_RESULT factory-iteration " + first + " " + second);
+        var errors = new ArrayList<String>();
+        for (int i = 0; i < 3; i++) {
+            try {
+                if (i == 0) view.expand(center);
+                if (i == 1) view.contract(center);
+                if (i == 2) view.shift(center);
+                throw new AssertionError("allowed transform mutation");
+            } catch (RegionOperationException expected) {
+                errors.add(((com.sk89q.worldedit.util.formatting.text.TranslatableComponent) expected.getRichMessage()).key());
+            }
+        }
+        System.out.println("RF_RESULT factory-mutations " + errors);
+
+        for (var mode : Deform.Mode.values()) {
+            var store = new Storage();
+            var row = new CuboidRegion(center.add(-2, 0, 0), center.add(2, 0, 0));
+            for (int i = -2; i <= 2; i++) store.values.put(center.add(i, 0, 0), state("p" + (i + 2)).toBaseBlock());
+            var deform = new Deform("x=-x", mode);
+            deform.setOffset(center.toVector3());
+            deform.setRegion(new CuboidRegion(center, center));
+            var context = new EditContext();
+            context.setRegion(row);
+            var session = new LocalSession();
+            session.setTimeout(-1);
+            context.setSession(session);
+            try (var edit = api.newEditSessionBuilder().world(store).build()) {
+                edit.setReorderMode(EditSession.ReorderMode.NONE);
+                context.setDestination(edit);
+                var operation = deform.createFromContext(context);
+                var status = (com.sk89q.worldedit.util.formatting.text.TranslatableComponent)
+                        operation.getStatusMessages().iterator().next();
+                deform.setMode(Deform.Mode.RAW_COORD);
+                deform.setOffset(Vector3.ZERO);
+                context.setRegion(null);
+                operation.cancel();
+                var next = operation.resume(new RunContext());
+                assert next == null;
+                edit.flushSession();
+                var result = new ArrayList<String>();
+                for (int i = -2; i <= 2; i++) result.add(store.getBlock(center.add(i, 0, 0)).getBlockType().id());
+                System.out.println("RF_RESULT factory-deform " + mode + " " + status.key() + " " + deform + " " + result);
+            }
+        }
+    }
+
+    @SuppressWarnings("deprecation")
     private static void formulas(WorldEdit api) throws Exception {
         var zero = BlockVector3.at(0, 0, 0);
         var left = zero.add(-1, 0, 0);
@@ -2653,6 +2746,7 @@ public final class EditSessionChecks {
             if (args.length == 0 || args[0].equals("formula")) {
                 trace.clear();
                 formulas(api);
+                factories(api);
             }
             if (args.length == 1 && args[0].equals("masked-forest")) replacementBoundary(api);
         } finally {

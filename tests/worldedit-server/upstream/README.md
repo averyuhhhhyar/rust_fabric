@@ -111,9 +111,13 @@ python3 "$suite/caller_replay.py" --baseline "$out/source" \
     --stock "$out/control-core" --candidate "$out/rust-core" --out "$out/callers"
 ```
 
+`VectorChecks` includes negative region and chunk boundaries, ties within a chunk, signed rounding and rotations at exact quarter turns.
+
+`SplineChecks` compares linear and Kochanek–Bartels interpolation, segment boundaries, arc length and the order of callbacks during reparametrisation.
+
 Use `--check ConvolutionChecks` to isolate one caller. Repeat `--check` for other callers. Keep `--source` consistent when using a custom checkout. The runner verifies the stock release digest, the ordered runtime dependencies, the test inputs and the direct declarations of each selected owner. It compiles the callers once against stock with the managed JDK. The distribution manifest names twelve optional adjacent JARs. The runner checks those names and requires those files to be absent before suppressing javac's path warnings. The candidate must omit its manifest classpath. Its JVM receives only the compiled callers, the candidate JAR and Minecraft’s pinned server libraries. Run the candidate core diagnostic first with the same game dependencies. Use the same `--shared-server-cache PATH` for a prepared Linux cache or leave it unset for warm Gradle and Loom caches.
 
-Each selected caller runs in a separate JVM against each artifact with assertions and checked JNI enabled. Each artifact has its own native library cache under the fresh output directory. The native loader verifies the digest on each launch so the sequential JVMs can reuse the extraction. The bytecode must stay unchanged. The output includes class origins and the ordered observations in `callers.json`. The entity caller covers hanging positions, frame rotations and removal through a visitor. The bundled registry caller supplies plugin metadata and checks lazy loading, mutable display names, aliases, material identity and unknown defaults. The common registry caller checks all 15 public registry identities, plugin-defined keys, tree aliases and lazy biome tag reloads. The entity filter caller checks every removal alias, mob flag combination and category subset, including callback order, permission revocation and mutable flags. The 53 checks together produce 881 result lines on Unix and 884 on Windows. The managed JVM host determines whether the path checks include three Windows-specific cases. They cover the exercised calls only. Report them separately from upstream JUnit tests and in-game checks.
+Each selected caller runs in a separate JVM against each artifact with assertions and checked JNI enabled. Each artifact has its own native library cache under the fresh output directory. The native loader verifies the digest on each launch so the sequential JVMs can reuse the extraction. The bytecode must stay unchanged. The output includes class origins and the ordered observations in `callers.json`. The entity caller covers hanging positions, frame rotations and removal through a visitor. The bundled registry caller supplies plugin metadata and checks lazy loading, mutable display names, aliases, material identity and unknown defaults. The common registry caller checks all 15 public registry identities, plugin-defined keys, tree aliases and lazy biome tag reloads. The entity filter caller checks every removal alias, mob flag combination and category subset, including callback order, permission revocation and mutable flags. The 54 checks together produce 921 result lines on Unix and 924 on Windows. The managed JVM host determines whether the path checks include three Windows-specific cases. They cover the exercised calls only. Report them separately from upstream JUnit tests and in-game checks.
 
 Use `--check AffineChecks` and `--check BlockTransformChecks` for rotations, composed transforms and block property updates. `--check DelegateChecks` exercises extent delegation, operation ordering and continuation. `--check StyleChecks` uses the generic component serializer interface to compare styled text, click and hover events, and malformed payloads.
 
@@ -169,9 +173,13 @@ Use `--check FileClipboardChecks` for plugin stream I/O. The caller detects form
 
 Use `--check SchematicChecks` for local schematic index startup, nested paths, cached polling, explicit refresh, configuration reload and shutdown. This compares snapshots with the original manager and exposes the original polling API. The port uses polling with a ten-second cache and honors explicit invalidation immediately. Directory watches are unnecessary.
 
+The factory cases in `EditSessionChecks` cover centered and fixed-height regions, transformed bounds, polygon projection, mid-iteration transform replacement and rejected mutations. They run all three `Deform` modes through the edit context, including flat axes and factory changes after operation creation.
+
 The gravity cases use real edit sessions with a detached world. They compare column reads and writes for fractional radii, clipping, block tags, reused source positions, masks and the first edit over the block limit. The Rust planner rejects coordinates outside the integer range, columns over 65,536 cells and scans over 16,777,216 cells before reading blocks.
 
-Use `--check AdapterChecks` to compare display-name lookup against an isolated biome registry, including equal scores, missing metadata and UTF-16 edits. It also checks both vector deserializers and string escaping with the game’s Gson library.
+Use `--check AdapterChecks` to compare display-name lookup against an isolated biome registry, including equal scores, missing metadata and UTF-16 edits. It also checks both vector deserializers, JSON escaping, enum fallback, immutable paired entries, checked I/O callbacks, buffer cursors and stream prefixes.
+
+The stream adapter deliberately drops a fixed size when a predicate can shorten a stream. The pinned upstream helper can return the original size from `count()` or fail while collecting a shortened prefix with `toList()`. The adapter returns the actual prefix for both operations.
 
 Legacy extent cases in `EditSessionChecks` verify container clearing, ice replacement, failures before placement, biome delegation and the state observed by each side effect. They also compare world error translations and legacy item IDs. Modern edit sessions keep their normal placement path.
 
@@ -186,6 +194,8 @@ Use `--check MaskChecks` to compare mutable offset masks, unions, height boundar
 Use `--check ConfigurationChecks` to compare standalone properties defaults, parent directory creation, type conversion, invalid values, reloads and platform options in an isolated working directory. The live mod loads its own managed configuration separately.
 
 Use `--check AssetChecks` to compare registration order, duplicate extensions, cache hits, missing files, provider reload and height samples from local images. The mod checks encoded length and dimensions before decoding. Its built-in heightmap loader accepts up to 1 MiB of encoded data, at most 1024 pixels on either axis and at most 262144 source pixels. The square sample grid is limited to 512 pixels per side. With `--check-native`, the first request for heights must fail through `AssetColors.orient` when native extraction is unavailable.
+
+Use `--check PathChecks` for path providers, detached directory listings, owner-only creation modes and cleanup of private temporary trees. The adapter refuses parent traversal and symbolic root or ancestor directories. A symbolic link inside a tree is removed as a leaf. Callers own the directory and must keep its ancestors stable throughout cleanup.
 
 Use `--check TranslationChecks` for country, language and default fallback, built-in and custom archives, flat file precedence, locale listeners, concurrent rendering, and reload. This comparison uses local fixture translations. The mod ships the 473 English messages from the pinned source and accepts local packs without downloading other languages.
 
@@ -221,7 +231,7 @@ The brush cases cover tool binding and range, masks, inventory and history on fa
 
 The edit-session shape checks compare every ordered pattern call across page boundaries, including repeated axes, signed heights, hollow shapes and interruption at the change limit.
 
-Use `--check SnapshotStreamChecks` for legacy chunk paths, compressed streams, forward-only reads, directory and ZIP region stores, missing worlds and location conversion. `--check PackedChunkChecks` exercises all supported storage widths, out-of-range indices and mutation of the backing words.
+Use `--check SnapshotStreamChecks` for dated path components, invalid dates, file modification times, legacy chunk paths, compressed streams, forward-only reads, directory and ZIP region stores, missing worlds and location conversion. `--check PackedChunkChecks` exercises all supported storage widths, out-of-range indices and mutation of the backing words.
 
 For transforms, style conversion, block maps, convolution, side effects,
 event dispatch, string operations,

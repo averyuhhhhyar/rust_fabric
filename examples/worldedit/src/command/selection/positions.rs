@@ -91,6 +91,22 @@ mod tests {
     }
 
     #[test]
+    fn convex_aliases_and_case_variants_accept_the_same_coordinates() {
+        for choice in ["convex", "hull", "HULL", "polyhedron", "PolyHedron"] {
+            let raw = format!("-s {choice} 31,160,31 33,160,31 31,161,31 31,160,33");
+            let positions = select(&raw, None).unwrap();
+            assert_eq!(positions.switch, Some(SelectionMode::Convex));
+            assert_eq!(positions.secondary.len(), 3);
+        }
+        assert_eq!(
+            SelectionMode::parse("ſphere"),
+            SelectionMode::parse("sphere")
+        );
+        assert_eq!(SelectionMode::parse("CUBOİD"), Some(SelectionMode::Cuboid));
+        assert!(SelectionMode::parse("polyh").is_none());
+    }
+
+    #[test]
     fn player_and_console_defaults_are_independent() {
         let p = Point::new(7, 64, 9);
         let both = select("", Some(p)).unwrap();

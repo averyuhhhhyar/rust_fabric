@@ -6,5 +6,5 @@ mod command_util;
 
 pub(crate) use command_arg_parser::activate;
 pub use command_arg_parser::{ExtractedArg, ParseError, escape, parse, quote};
-pub(crate) use command_util::longer_prefix;
 pub use command_util::{Suggestion, fix_suggestions};
+pub(crate) use command_util::{literal_key, longer_prefix};

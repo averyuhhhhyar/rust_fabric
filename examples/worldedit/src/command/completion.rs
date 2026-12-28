@@ -223,6 +223,12 @@ pub(super) fn complete(
             mask_choices(source, &last.text, false)?,
         ));
     }
+    if spec.literals[0] == "/perf"
+        && preceding.iter().all(|word| word.text == "-h")
+        && super::performance::effect(&last.text).is_some()
+    {
+        return Ok(directions::after(input, last, &super::performance::STATES));
+    }
     if spec.literals[0] == "/pos" && last.text == "-s" {
         let names = super::selection::positions::CHOICES
             .iter()
@@ -316,6 +322,26 @@ fn ranged(input: &str, last: &ExtractedArg, mut choices: Vec<String>) -> Suggest
     } else {
         result
     }
+}
+
+/// Piston filters literal converters against the original UTF-16 prefix.
+pub(super) fn literals<'a>(names: impl IntoIterator<Item = &'a str>, input: &str) -> Vec<String> {
+    let accepts = crate::internal::command::longer_prefix(input);
+    names
+        .into_iter()
+        .filter(|s| accepts(s))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn selectors(input: &str, allow_list: bool) -> Vec<String> {
+    // Once "poly" binds, Piston advances instead of offering "polyextend".
+    // Accepted aliases are not primary keys in the converter.
+    if crate::regions::SelectionMode::parse(input).is_some() {
+        return Vec::new();
+    }
+    let names = super::selection::positions::CHOICES.iter().copied();
+    literals(names.chain(allow_list.then_some("list")), input)
 }
 
 fn starting_with(words: &[&str], prefix: &str) -> Vec<String> {
@@ -493,10 +519,7 @@ fn choices(
                 .suggest(preceding.iter().map(|word| word.text.as_ref()), last));
         }
         if position == 0 {
-            return Ok(starting_with(
-                super::tool::brush::SHAPES,
-                &last.to_ascii_lowercase(),
-            ));
+            return Ok(literals(super::tool::brush::SHAPES.iter().copied(), last));
         }
         if matches!(spec.literals[0], "snow" | "deform" | "raise" | "lower") {
             return Ok(Vec::new());
@@ -568,7 +591,6 @@ fn choices(
     if spec.literals[0] == "/world" && preceding.is_empty() {
         return super::world::suggestions(source, last);
     }
-    let prefix = last.to_lowercase();
     if last.starts_with('-') {
         if spec.literals[0] == "clipboard" {
             for [flag, value] in preceding.array_windows() {
@@ -603,34 +625,27 @@ fn choices(
         }
         "load" | "delete" if spec.usage.contains("<schematic>") => schematic::suggest(source, last),
         "/drawsel" | "/fast" | "/" if preceding.is_empty() => {
-            starting_with(&super::performance::STATES, &prefix)
+            literals(super::performance::STATES, last)
         }
         "trace" | "/watchdog" if preceding.is_empty() => {
-            starting_with(super::trace::MODES, &prefix)
+            literals(super::trace::MODES.iter().copied(), last)
         }
-        "/reorder" if preceding.is_empty() => {
-            starting_with(crate::edit_session::reorder::Reorder::NAMES, &prefix)
-        }
+        "/reorder" if preceding.is_empty() => literals(
+            crate::edit_session::reorder::Reorder::NAMES.iter().copied(),
+            last,
+        ),
         "/perf" => {
             let mut words = preceding.iter().filter(|word| word.text != "-h");
             match (words.next(), words.next()) {
-                (None, _) => super::performance::suggestions(&prefix),
+                (None, _) => super::performance::suggestions(last),
                 (Some(arg), None) if super::performance::effect(&arg.text).is_some() => {
-                    starting_with(&super::performance::STATES, &prefix)
+                    literals(super::performance::STATES, last)
                 }
                 _ => Vec::new(),
             }
         }
-        "/pos" if preceding.last().is_some_and(|arg| arg.text == "-s") => {
-            starting_with(super::selection::positions::CHOICES, &prefix)
-        }
-        "/sel" => {
-            let mut choices = starting_with(super::selection::positions::CHOICES, &prefix);
-            if "list".starts_with(&prefix) {
-                choices.push("list".to_owned());
-            }
-            choices
-        }
+        "/pos" if preceding.last().is_some_and(|arg| arg.text == "-s") => selectors(last, false),
+        "/sel" => selectors(last, true),
         "lrbuild" if preceding.len() < 2 => blocks::pattern(source, last)?,
         command @ ("/set" | "/replace") => {
             let prior = preceding.iter().map(|arg| arg.text.as_ref());
@@ -653,8 +668,10 @@ fn choices(
         _ if spec.usage.contains("pattern") || spec.usage.contains("<to>") => {
             blocks::pattern(source, last)?
         }
-        "remove" if preceding.is_empty() => starting_with(super::entities::TYPES, &prefix),
-        "/registry" if preceding.is_empty() => starting_with(super::registry::NAMES, &prefix),
+        "remove" if preceding.is_empty() => super::entities::suggestions(last),
+        "/registry" if preceding.is_empty() => {
+            starting_with(super::registry::NAMES, &last.to_lowercase())
+        }
         "/update" if preceding.is_empty() => super::update::suggest(last),
         _ if spec.usage.contains("mask") => mask_choices(source, last, false)?,
         _ => Vec::new(),
@@ -700,6 +717,47 @@ fn biome_mask(keys: &[Biome], input: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selectors_only_complete_unconsumed_primary_keys() {
+        assert_eq!(selectors("pol", true), ["poly", "polyextend"]);
+        assert_eq!(selectors("ſP", false), ["sphere"]);
+        assert_eq!(selectors("Lİ", true), ["list"]);
+        assert!(selectors("li", false).is_empty());
+        for input in ["poly", "POLY", "polyh", "hull", "list", "polyhedron"] {
+            assert!(selectors(input, true).is_empty());
+            assert!(selectors(input, false).is_empty());
+        }
+        assert_eq!(
+            literals(
+                crate::edit_session::reorder::Reorder::NAMES.iter().copied(),
+                "faſ"
+            ),
+            ["fast"]
+        );
+        assert_eq!(
+            literals(super::super::trace::MODES.iter().copied(), "ı"),
+            ["inactive"]
+        );
+    }
+
+    #[test]
+    fn converter_prefixes_keep_unicode_and_advance_on_a_bound_remover() {
+        use crate::command::{entities, performance};
+        for prefix in ["i", "İ", "ı", "İT", "ITEM"] {
+            assert_eq!(entities::suggestions(prefix), ["items", "itemframes"]);
+        }
+        for bound in ["item", "itemframe", "boat", "projectile", "items", "ITEMS"] {
+            assert!(entities::suggestions(bound).is_empty());
+        }
+        for prefix in ["Lİ", "Lı", "Li"] {
+            assert_eq!(performance::suggestions(prefix), ["lighting"]);
+        }
+        for complete in ["LIGHTING", "NEIGHBORS"] {
+            assert!(performance::effect(complete).is_some());
+            assert!(performance::suggestions(complete).is_empty());
+        }
+    }
 
     #[test]
     fn consumed_patterns_and_invalid_source_masks_stop_suggestions() {

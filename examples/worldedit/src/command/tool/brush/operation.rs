@@ -17,7 +17,7 @@ pub(super) enum Geometry {
 
 impl Geometry {
     pub(super) fn parse(raw: &str) -> Result<Self> {
-        match raw.to_ascii_lowercase().as_str() {
+        match crate::internal::command::literal_key(raw).as_ref() {
             "cuboid" => Ok(Self::Cuboid),
             "sphere" => Ok(Self::Sphere),
             "cyl" | "cylinder" => Ok(Self::Cylinder),

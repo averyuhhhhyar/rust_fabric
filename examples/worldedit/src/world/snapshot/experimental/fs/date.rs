@@ -48,7 +48,9 @@ fn time(mut input: &[u8]) -> Option<[u16; 3]> {
     Some([hour, minute, number(&mut input, 2)?])
 }
 
-pub(super) fn from_name(name: &str) -> Option<SnapshotDate> {
+/// Name parsers select the last matching component before validating the
+/// date. Java's ZonedDateTime reports invalid fields to that API's caller.
+pub(super) fn fields(name: &str) -> Option<[u16; 6]> {
     let mut input = name.as_bytes();
     if !input.get(..4)?.iter().all(u8::is_ascii_digit) {
         return None;
@@ -58,6 +60,12 @@ pub(super) fn from_name(name: &str) -> Option<SnapshotDate> {
     let month = number(&mut input, 2)?;
     separator(&mut input, false)?;
     let day = number(&mut input, 2)?;
+    let [hour, minute, second] = time(input).unwrap_or_default();
+    Some([year, month, day, hour, minute, second])
+}
+
+pub(super) fn from_name(name: &str) -> Option<SnapshotDate> {
+    let parts @ [year, month, day, hour, minute, second] = fields(name)?;
     let days = match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
@@ -65,10 +73,8 @@ pub(super) fn from_name(name: &str) -> Option<SnapshotDate> {
         2 => 28,
         _ => return None,
     };
-    let [hour, minute, second] = time(input).unwrap_or_default();
-    (day != 0 && day <= days && hour < 24 && minute < 60 && second < 60).then_some(
-        SnapshotDate::Local([year, month, day, hour, minute, second]),
-    )
+    (day != 0 && day <= days && hour < 24 && minute < 60 && second < 60)
+        .then_some(SnapshotDate::Local(parts))
 }
 
 #[cfg(test)]

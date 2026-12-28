@@ -4,10 +4,14 @@ import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.util.io.Closer;
 import com.sk89q.worldedit.util.io.ForwardSeekableInputStream;
+import com.sk89q.worldedit.util.time.FileNameDateTimeParser;
+import com.sk89q.worldedit.util.time.ModificationDateTimeParser;
+import com.sk89q.worldedit.util.time.SnapshotDateTimeParser;
 import com.sk89q.worldedit.world.NullWorld;
 import com.sk89q.worldedit.world.snapshot.InvalidSnapshotException;
 import com.sk89q.worldedit.world.snapshot.SnapshotRepository;
 import com.sk89q.worldedit.world.snapshot.experimental.SnapshotInfo;
+import com.sk89q.worldedit.world.snapshot.experimental.fs.FileSystemSnapshotDatabase;
 import com.sk89q.worldedit.world.snapshot.experimental.fs.FolderSnapshot;
 import com.sk89q.worldedit.world.storage.FileLegacyChunkStore;
 import com.sk89q.worldedit.world.storage.FileMcRegionChunkStore;
@@ -26,6 +30,8 @@ import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.DateTimeException;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -98,6 +104,40 @@ public final class SnapshotStreamChecks {
         }
     }
 
+    private static void dates(Path archive) throws IOException {
+        SnapshotDateTimeParser names = FileNameDateTimeParser.getInstance();
+        SnapshotDateTimeParser modified = ModificationDateTimeParser.getInstance();
+        assert names == FileNameDateTimeParser.getInstance();
+        assert modified == ModificationDateTimeParser.getInstance();
+        var zone = ZoneId.systemDefault();
+        var backup = Path.of("2020-1-3", "未保存", "2024_2_29T7-08_09.zip");
+        var leap = ZonedDateTime.of(2024, 2, 29, 7, 8, 9, 0, zone);
+        assert names.detectDateTime(backup).equals(leap);
+        assert FileSystemSnapshotDatabase.tryParseDate(backup).equals(leap);
+        assert names.detectDateTime(Path.of("2024 2 29T10-05", "region"))
+                .equals(ZonedDateTime.of(2024, 2, 29, 0, 0, 0, 0, zone));
+        assert names.detectDateTime(archive) == null;
+        var timestamp = Files.getLastModifiedTime(archive).toInstant().atZone(zone);
+        assert modified.detectDateTime(archive).equals(timestamp);
+        assert FileSystemSnapshotDatabase.tryParseDate(archive).equals(timestamp);
+        var missing = archive.resolveSibling("absent.zip");
+        assert modified.detectDateTime(missing) == null;
+        try {
+            FileSystemSnapshotDatabase.tryParseDate(missing);
+            throw new AssertionError("Invented snapshot date");
+        } catch (IllegalStateException expected) {
+            assert expected.getMessage().equals("Could not detect date of " + missing);
+        }
+        for (String invalid : List.of("2023-02-29", "2024-01-01T24-0-0.zip")) {
+            try {
+                FileSystemSnapshotDatabase.tryParseDate(Path.of("2020-1-3", invalid));
+                throw new AssertionError("Invalid date fell back to parent");
+            } catch (DateTimeException expected) {
+                assert expected.getMessage() != null;
+            }
+        }
+    }
+
     private static void storage(BlockVector2 pos, byte[] payload, byte[] region) throws Exception {
         var world = NullWorld.getInstance();
         var location = NBTConversions.toLocation(world,
@@ -121,6 +161,7 @@ public final class SnapshotStreamChecks {
                 zip.putNextEntry(new ZipEntry("backup/region/" + name));
                 zip.write(region);
             }
+            dates(archive);
             var repo = new SnapshotRepository(root.toFile());
             var latest = repo.getDefaultSnapshot("backup");
             assert latest.getName().equals("world.zip") && latest.getDate() != null;

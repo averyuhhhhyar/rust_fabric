@@ -119,14 +119,7 @@ fn rotate(rows: &mut [f64], axis: i32, degrees: f64, sine: f64, cosine: f64) -> 
     let Some(a) = Affine::read(rows) else {
         return false;
     };
-    // MathUtils special-cases only exact signed-int quarter turns. For
-    // other angles use the running JDK's Math.sin / Math.cos results.
-    let whole = degrees as i32;
-    let (s, c) = if degrees == f64::from(whole) && whole % 90 == 0 {
-        sin_cos(degrees)
-    } else {
-        (sine, cosine)
-    };
+    let (s, c) = exact_turn(degrees, sine, cosine);
     let linear = Transform(match axis {
         0 => [[1., 0., 0.], [0., c, -s], [0., s, c]],
         1 => [[c, 0., s], [0., 1., 0.], [-s, 0., c]],
@@ -149,11 +142,61 @@ fn flags(rows: &[f64]) -> i32 {
     a.flags()
 }
 
+fn exact_turn(degrees: f64, sine: f64, cosine: f64) -> (f64, f64) {
+    // MathUtils special-cases only exact signed-int quarter turns. For
+    // other angles use the running JDK's Math.sin / Math.cos results.
+    let whole = degrees as i32;
+    if degrees == f64::from(whole) && whole % 90 == 0 {
+        sin_cos(degrees)
+    } else {
+        (sine, cosine)
+    }
+}
+
+#[fabric::java_export(class = "dev.rustfabric.worldedit.ScalarMath", abi = "panama")]
+fn angle(degrees: f64, computed: f64, cosine: bool) -> f64 {
+    let (sin, cos) = exact_turn(degrees, computed, computed);
+    if cosine { cos } else { sin }
+}
+
+#[fabric::java_export(class = "dev.rustfabric.worldedit.ScalarMath", abi = "panama")]
+fn divisor_mod(a: i32, n: i32) -> i32 {
+    // Java promotes this expression to double, then casts NaN to zero
+    // for a zero divisor. MIN / -1 must not overflow.
+    let (a, n) = (f64::from(a), f64::from(n));
+    (a - n * (a / n).floor()) as i32
+}
+
+#[fabric::java_export(class = "dev.rustfabric.worldedit.ScalarMath", abi = "panama")]
+fn round_half_up(value: f64) -> f64 {
+    // Math.round saturates at Long.MAX_VALUE. Preserve sign for -0
+    // and negative fractions whose absolute value rounds to zero.
+    if value.is_nan() {
+        return value;
+    }
+    value.round().abs().min(i64::MAX as f64).copysign(value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const ID: [f64; 12] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.];
+
+    #[test]
+    fn scalar_api_respects_jvm_conversions() {
+        assert_eq!(angle(-270., 0., false), 1.);
+        assert_eq!(angle(90., 0.125, true), 0.);
+        assert_eq!(angle(3_600_000_000., 0.25, true), 0.25);
+        assert_eq!(divisor_mod(i32::MIN, -1), 0);
+        assert_eq!(divisor_mod(14, -5), -1);
+        assert_eq!(divisor_mod(-14, 5), 1);
+        assert_eq!(divisor_mod(-14, 0), 0);
+        assert_eq!(round_half_up(-0.25).to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(round_half_up(-0.5), -1.);
+        assert_eq!(round_half_up(f64::INFINITY), i64::MAX as f64);
+        assert!(round_half_up(f64::NAN).is_nan());
+    }
 
     #[test]
     fn invalid_shapes_do_not_modify_the_caller() {

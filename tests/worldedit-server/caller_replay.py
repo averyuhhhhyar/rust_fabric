@@ -36,7 +36,7 @@ OBSERVATIONS = {
     "OverrideChecks": 5,
     "ChatChecks": 20,
     "BuilderChecks": 59,
-    "EditSessionChecks": 121,
+    "EditSessionChecks": 133,
     "LegacyBlockChecks": 17,
     "EntityFilterChecks": 7,
     "EntityCopyChecks": 7,
@@ -62,6 +62,7 @@ OBSERVATIONS = {
     "DateChecks": 10,
     "TraceChecks": 8,
     "BlockMapChecks": 10,
+    "SplineChecks": 15,
     "ConvolutionChecks": 65,
     "FileSelectionChecks": 10,
     "TaskChecks": 12,
@@ -74,10 +75,10 @@ OBSERVATIONS = {
     "EventBusChecks": 8,
     "PackedChunkChecks": 25,
     "PathChecks": 14,
-    "AdapterChecks": 14,
+    "AdapterChecks": 22,
     "StringChecks": 8,
     "ContextChecks": 16,
-    "VectorChecks": 9,
+    "VectorChecks": 14,
     "SorterChecks": 16,
 }
 CHECKS = {
@@ -220,6 +221,16 @@ CHECKS = {
         for name in (
             "command.tool.BrushTool",
             "command.tool.TreePlanter",
+            "function.factory.Deform",
+            "function.factory.Deform$Mode",
+            "regions.TransformRegion",
+            "regions.selector.limit.PermissiveSelectorLimits",
+            "regions.factory.RegionFactory",
+            "regions.factory.CuboidRegionFactory",
+            "regions.factory.CylinderRegionFactory",
+            "regions.factory.FixedHeightCuboidRegionFactory",
+            "regions.factory.FixedHeightCylinderRegionFactory",
+            "regions.factory.SphereRegionFactory",
             "function.generator.FeatureGenerator",
             "function.generator.FloraGenerator",
             "function.generator.GardenPatchGenerator",
@@ -612,11 +623,25 @@ CHECKS = {
         "com.sk89q.worldedit.world.entity.EntityTypes",
         "com.sk89q.worldedit.world.item.ItemTypes",
     ],
+    "SplineChecks": [
+        "com.sk89q.worldedit.math.interpolation." + name
+        for name in (
+            "Interpolation",
+            "Node",
+            "LinearInterpolation",
+            "KochanekBartelsInterpolation",
+            "ReparametrisingInterpolation",
+        )
+    ],
     "ConvolutionChecks": [
         "com.sk89q.worldedit.math.convolution." + name
         for name in ("GaussianKernel", "LinearKernel", "HeightMapFilter", "Kernel")
     ],
     "SnapshotStreamChecks": [
+        "com.sk89q.worldedit.util.time.SnapshotDateTimeParser",
+        "com.sk89q.worldedit.util.time.FileNameDateTimeParser",
+        "com.sk89q.worldedit.util.time.ModificationDateTimeParser",
+        "com.sk89q.worldedit.world.snapshot.experimental.fs.FileSystemSnapshotDatabase",
         "com.sk89q.worldedit.util.io.ForwardSeekableInputStream",
         "com.sk89q.worldedit.world.storage.LegacyChunkStore",
         "com.sk89q.worldedit.world.storage.McRegionReader",
@@ -667,11 +692,33 @@ CHECKS = {
     ],
     "VectorChecks": [
         "com.sk89q.worldedit.math." + name
-        for name in ("BitMath", "BlockVector2", "BlockVector3", "Vector2", "Vector3")
+        for name in (
+            "BitMath",
+            "BlockVector2",
+            "BlockVector3",
+            "MathUtils",
+            "RegionOptimizedChunkComparator",
+            "RegionOptimizedComparator",
+            "Vector2",
+            "Vector3",
+        )
     ],
     "PackedChunkChecks": ["com.sk89q.worldedit.world.chunk.PackedIntArrayReader"],
-    "PathChecks": ["com.sk89q.worldedit.util.io.file.MorePaths"],
+    "PathChecks": [
+        "com.sk89q.worldedit.util.io.file.MorePaths",
+        "com.sk89q.worldedit.util.io.file.SafeFiles",
+        "com.sk89q.worldedit.util.io.file.AttributeTarget",
+    ],
     "AdapterChecks": [
+        "com.sk89q.worldedit.util.Enums",
+        "com.sk89q.worldedit.util.GuavaUtil",
+        "com.sk89q.worldedit.util.function.IOFunction",
+        "com.sk89q.worldedit.util.function.IORunnable",
+        "com.sk89q.worldedit.util.collection.MoreStreams",
+        "com.sk89q.worldedit.util.collection.DoubleArrayList",
+        "com.sk89q.worldedit.util.collection.DoubleArrayList$Entry",
+        "com.sk89q.worldedit.util.collection.DoubleArrayList$ForwardEntryIterator",
+        "com.sk89q.worldedit.util.collection.DoubleArrayList$ReverseEntryIterator",
         "com.sk89q.worldedit.util.function.LevenshteinDistance",
         "com.sk89q.worldedit.util.WeightedChoice",
         "com.sk89q.worldedit.world.biome.Biomes",
@@ -909,6 +956,7 @@ EXPORTS = {
     "DateChecks": ("DateQuery", "LocalSession"),
     "TraceChecks": ("BlockMapIndex", "BlockMap"),
     "BlockMapChecks": ("BlockMapIndex", "BlockMap"),
+    "SplineChecks": ("CurveMath", "KochanekBartelsInterpolation"),
     "ConvolutionChecks": ("Convolution", "Kernel"),
     "SideEffectsChecks": ("SideEffects", "SideEffectSet"),
     "EventBusChecks": ("EventDispatch", "EventBus"),
@@ -916,6 +964,7 @@ EXPORTS = {
     "AdapterChecks": ("Strings", "LevenshteinDistance"),
     "StringChecks": ("Strings", "StringUtil"),
     "SorterChecks": ("VectorSort", "RegionOptimizedVectorSorter"),
+    "VectorChecks": ("ScalarMath", "MathUtils"),
     "SnapshotStreamChecks": ("SnapshotStorage", "LegacyChunkStore"),
     "PackedChunkChecks": ("PackedSections", "PackedIntArrayReader"),
 }
@@ -955,6 +1004,7 @@ def check_native_owners(name, pair, stock, candidate):
         required.add("dev.rustfabric.worldedit.WeatherColumns")
         required.add("dev.rustfabric.worldedit.MorphPlan")
         required.add("dev.rustfabric.worldedit.Expressions")
+        required.add("dev.rustfabric.worldedit.FormulaSpace")
         required.add("dev.rustfabric.worldedit.LegacyKeys")
         required.add("dev.rustfabric.worldedit.GenerationRows")
         required.add("dev.rustfabric.worldedit.GardenRows")

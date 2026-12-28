@@ -41,8 +41,8 @@ public class FolderSnapshot implements Snapshot {
             try {
                 Path local = SnapshotFiles.local(this.folder);
                 if (local.getParent() == null) throw new IllegalArgumentException("Expected a world directory");
-                directory = FileSystemSnapshotDatabase.encode(local.getParent().toString());
-                key = FileSystemSnapshotDatabase.encode(local.getFileName().toString());
+                directory = SnapshotFiles.encode(local.getParent().toString());
+                key = SnapshotFiles.encode(local.getFileName().toString());
             } catch (IOException cause) {
                 throw new UncheckedIOException(cause);
             }

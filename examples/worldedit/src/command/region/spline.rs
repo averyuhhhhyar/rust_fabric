@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! EditSession.drawSpline and //curve share Kochanek–Bartels interpolation.
 //! The ends repeat the outermost control point.
+mod interpolation;
+
 use super::{Point, order::Path};
 use crate::{Error, Result};
 
@@ -15,8 +17,10 @@ struct Axis {
 
 impl Axis {
     fn new(points: [Point; 4], coord: fn(Point) -> i32, factors: [f64; 4]) -> Self {
-        let [ta, tb, tc, td] = factors;
-        let [p, q, r, s] = points.map(|point| f64::from(coord(point)) + 0.5);
+        Self::fit(points.map(|point| f64::from(coord(point)) + 0.5), factors)
+    }
+
+    fn fit([p, q, r, s]: [f64; 4], [ta, tb, tc, td]: [f64; 4]) -> Self {
         Self {
             // Match the pinned order of vector products and additions.
             a: -ta * p + (ta - tb - tc + 2.) * q + (tb + tc - td - 2.) * r + td * s,
@@ -27,8 +31,12 @@ impl Axis {
         }
     }
 
+    fn position(self, t: f64) -> f64 {
+        ((self.a * t + self.b) * t + self.c) * t + self.d
+    }
+
     fn block(self, t: f64) -> i32 {
-        (((self.a * t + self.b) * t + self.c) * t + self.d).floor() as i32
+        self.position(t).floor() as i32
     }
 
     fn velocity(self, t: f64) -> f64 {
@@ -55,6 +63,10 @@ impl Segment {
     }
 
     fn length(&self) -> f64 {
+        self.range(0., 1.)
+    }
+
+    fn range(&self, start: f64, end: f64) -> f64 {
         let speed = |t| {
             let [x, y, z] = self.0.map(|axis| axis.velocity(t));
             (x * x + y * y + z * z).sqrt()
@@ -62,17 +74,27 @@ impl Segment {
         // The upstream eight-point estimate visits 1/8 through 6/8 and
         // gives both endpoints half weight. A different sample count can
         // shift the rasterized curve by an entire block.
-        let mut sum = speed(0.) / 2.;
+        let width = end - start;
+        let mut sum = speed(start) / 2.;
         for i in 1..7 {
-            sum += speed(f64::from(i) / 8.);
+            sum += speed(width * (f64::from(i) / 8.) + start);
         }
-        (sum + speed(1.) / 2.) / 8.
+        (sum + speed(end) / 2.) * width / 8.
     }
 
     fn block(&self, t: f64) -> Point {
         let [x, y, z] = self.0.map(|axis| axis.block(t));
         Point::new(x, y, z)
     }
+}
+
+fn tangents([t, b, c]: [f64; 3], [u, v, w]: [f64; 3]) -> [f64; 4] {
+    [
+        (1. - t) * (1. + b) * (1. + c) / 2.,
+        (1. - t) * (1. - b) * (1. - c) / 2.,
+        (1. - u) * (1. + v) * (1. - w) / 2.,
+        (1. - u) * (1. - v) * (1. + w) / 2.,
+    ]
 }
 
 pub(super) fn sample(vertices: &[Point]) -> Result<Vec<Point>> {
@@ -89,12 +111,7 @@ pub(super) fn configured(
     if !settings.into_iter().all(f64::is_finite) || quality.is_sign_negative() {
         return Err(Error::message("Invalid spline settings."));
     }
-    let factors = [
-        (1. - t) * (1. + b) * (1. + c) / 2.,
-        (1. - t) * (1. - b) * (1. - c) / 2.,
-        (1. - t) * (1. + b) * (1. - c) / 2.,
-        (1. - t) * (1. - b) * (1. + c) / 2.,
-    ];
+    let factors = tangents([t, b, c], [t, b, c]);
     if vertices.is_empty() {
         return Ok(Vec::new());
     }

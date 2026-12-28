@@ -28,13 +28,10 @@ pub(super) const SUPPORTED: [SideEffect; 5] = [
 pub(super) const STATES: [&str; 2] = ["off", "on"];
 
 pub(super) fn suggestions(prefix: &str) -> Vec<String> {
-    SUPPORTED
-        .into_iter()
-        .map(SideEffect::name)
-        .chain(STATES.iter().copied())
-        .filter(|s| s.starts_with(prefix))
-        .map(String::from)
-        .collect()
+    super::completion::literals(
+        SUPPORTED.into_iter().map(SideEffect::name).chain(STATES),
+        prefix,
+    )
 }
 
 pub(super) fn effect(text: &str) -> Option<SideEffect> {

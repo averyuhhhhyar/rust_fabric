@@ -24,6 +24,13 @@ public final class SnapshotFiles {
         return LocalPaths.local(root, "Snapshot");
     }
 
+    public static byte[] encode(String path) {
+        if (path.length() > 65536 || !StandardCharsets.UTF_8.newEncoder().canEncode(path)) {
+            throw new IllegalArgumentException("Invalid snapshot path");
+        }
+        return path.getBytes(StandardCharsets.UTF_8);
+    }
+
     /** Read a single big-endian record from the database index or live command session. */
     public static SnapshotInfo readInfo(ByteBuffer data) throws IOException {
         if (data.remaining() < 17) throw new IOException("Incomplete snapshot record");

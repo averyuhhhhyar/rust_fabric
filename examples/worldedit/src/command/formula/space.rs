@@ -30,8 +30,10 @@ impl Coordinates {
                 scale: [1.; 3],
             };
         }
-        let min = components(region.min());
-        let max = components(region.max());
+        Self::bounds(components(region.min()), components(region.max()), center)
+    }
+
+    fn bounds(min: [f64; 3], max: [f64; 3], center: bool) -> Self {
         let origin = std::array::from_fn(|i| (min[i] + max[i]) * 0.5);
         let scale = std::array::from_fn(|i| {
             let delta = max[i] - origin[i];
@@ -57,6 +59,28 @@ impl Coordinates {
         };
         Point::new(at(0), at(1), at(2))
     }
+}
+
+// A custom region can return reversed bounds. Use both endpoints in
+// their original order, just as Deform.Mode.UNIT_CUBE does.
+#[fabric::java_export(class = "dev.rustfabric.worldedit.FormulaSpace", abi = "panama")]
+fn normalize(values: &mut [f64]) -> bool {
+    let &[x, y, z, u, v, w] = &*values else {
+        return false;
+    };
+    let space = Coordinates::bounds([x, y, z], [u, v, w], false);
+    values[..3].copy_from_slice(&space.origin);
+    values[3..].copy_from_slice(&space.scale);
+    true
+}
+
+#[test]
+fn plugin_bounds_preserve_reversed_dimensions_and_flat_axes() {
+    let mut row = [3., -100., 0., 0., -100., 5.];
+    assert!(normalize(&mut row));
+    assert_eq!(row, [1.5, -100., 2.5, -1.5, 1., 2.5]);
+    assert!(!normalize(&mut row[..5]));
+    assert_eq!(row, [1.5, -100., 2.5, -1.5, 1., 2.5]);
 }
 
 // Store evaluated and inside flags for each padded cell. Keep material

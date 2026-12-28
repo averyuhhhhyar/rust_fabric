@@ -7,6 +7,9 @@ import com.google.common.net.UrlEscapers;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.util.io.file.ArchiveNioSupport;
 import com.sk89q.worldedit.util.io.file.ZipArchiveNioSupport;
+import com.sk89q.worldedit.util.time.FileNameDateTimeParser;
+import com.sk89q.worldedit.util.time.ModificationDateTimeParser;
+import com.sk89q.worldedit.util.time.SnapshotDateTimeParser;
 import com.sk89q.worldedit.world.DataException;
 import com.sk89q.worldedit.world.snapshot.experimental.Snapshot;
 import com.sk89q.worldedit.world.snapshot.experimental.SnapshotDatabase;
@@ -18,16 +21,16 @@ import dev.rustfabric.worldedit.SnapshotStorage;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.ServiceLoader;
 import java.util.function.ToIntFunction;
 import java.util.stream.Stream;
 import org.enginehub.linbus.tree.LinCompoundTag;
@@ -62,7 +65,7 @@ public class FileSystemSnapshotDatabase implements SnapshotDatabase {
         } catch (IOException cause) {
             throw new RuntimeException("Failed to resolve snapshot database path", cause);
         }
-        directory = encode(this.root.toString());
+        directory = SnapshotFiles.encode(this.root.toString());
     }
 
     public Path getRoot() { return root; }
@@ -74,17 +77,26 @@ public class FileSystemSnapshotDatabase implements SnapshotDatabase {
         return URI.create(SCHEME + ":" + UrlEscapers.urlFragmentEscaper().escape(name));
     }
 
+    // Only direct Java date lookups run classpath parsers. Native database
+    // enumeration never hands paths to extensions during a directory walk.
+    private static final class Dates {
+        private static final List<SnapshotDateTimeParser> PARSERS = load();
+
+        private static List<SnapshotDateTimeParser> load() {
+            var parsers = new ArrayList<SnapshotDateTimeParser>();
+            parsers.add(FileNameDateTimeParser.getInstance());
+            ServiceLoader.load(SnapshotDateTimeParser.class).forEach(parsers::add);
+            parsers.add(ModificationDateTimeParser.getInstance());
+            return List.copyOf(parsers);
+        }
+    }
+
     public static ZonedDateTime tryParseDate(Path path) {
-        int[] time = new int[6];
-        if (SnapshotStorage.civil(encode(path.toString()), time)) {
-            return ZonedDateTime.of(time[0], time[1], time[2], time[3], time[4], time[5], 0, ZoneId.systemDefault());
+        for (var parser : Dates.PARSERS) {
+            var date = parser.detectDateTime(path);
+            if (date != null) return date;
         }
-        if (!Files.exists(path)) throw new IllegalStateException("Could not detect date of " + path);
-        try {
-            return Files.getLastModifiedTime(path).toInstant().atZone(ZoneId.systemDefault());
-        } catch (IOException cause) {
-            throw new UncheckedIOException(cause);
-        }
+        throw new IllegalStateException("Could not detect date of " + path);
     }
 
     @Override
@@ -105,15 +117,8 @@ public class FileSystemSnapshotDatabase implements SnapshotDatabase {
         return infos.build();
     }
 
-    static byte[] encode(String path) {
-        if (path.length() > 65536 || !StandardCharsets.UTF_8.newEncoder().canEncode(path)) {
-            throw new IllegalArgumentException("Invalid snapshot path");
-        }
-        return path.getBytes(StandardCharsets.UTF_8);
-    }
-
     private ByteBuffer metadata(String query, boolean list) throws IOException {
-        byte[] key = encode(query);
+        byte[] key = SnapshotFiles.encode(query);
         return receive(4096, 16 << 20, out -> SnapshotStorage.index(directory, key, list, out));
     }
 
@@ -149,7 +154,7 @@ public class FileSystemSnapshotDatabase implements SnapshotDatabase {
         StoredSnapshot(byte[] directory, SnapshotInfo info) {
             this.directory = directory;
             this.info = info;
-            key = encode(info.getName().getSchemeSpecificPart());
+            key = SnapshotFiles.encode(info.getName().getSchemeSpecificPart());
         }
 
         @Override

@@ -259,16 +259,14 @@ impl Trace {
 }
 
 fn parse(value: &str) -> Result<bool> {
-    if value.eq_ignore_ascii_case("active") {
-        Ok(true)
-    } else if value.eq_ignore_ascii_case("inactive") {
-        Ok(false)
-    } else {
-        Err(Error::invalid(
+    match crate::internal::command::literal_key(value).as_ref() {
+        "active" => Ok(true),
+        "inactive" => Ok(false),
+        _ => Err(Error::invalid(
             "[hookMode]",
             format!("Not a valid argument: {value}"),
             Expected::Choices(MODES),
-        ))
+        )),
     }
 }
 
@@ -406,6 +404,8 @@ mod tests {
 
     #[test]
     fn trace_modes_are_not_boolean_switches() {
+        assert!(parse("actıve").unwrap());
+        assert!(!parse("İnactive").unwrap());
         assert!(parse("AcTiVe").unwrap());
         assert!(!parse("inactive").unwrap());
         for input in ["on", "false", "0", "a"] {

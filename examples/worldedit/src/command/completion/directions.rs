@@ -15,7 +15,7 @@ const ORTHOGONAL: &[&str] = &[
     "back", "down", "east", "forward", "left", "me", "north", "right", "south", "up", "west",
 ];
 
-fn after(input: &str, last: &ExtractedArg, words: &[&str]) -> Suggestions {
+pub(super) fn after(input: &str, last: &ExtractedArg, words: &[&str]) -> Suggestions {
     let (start, prefix) = if last.unclosed_quote {
         let start = byte_index(input, last.start).expect("start of quoted word");
         let mark = input[start..].chars().next().expect("opening quote");
@@ -66,18 +66,15 @@ pub(super) fn complete(
             _ => return Ok(empty()),
         }
     } else if literal == "placement" {
-        let valid = |s: &str| {
-            PLACEMENT_TYPES
-                .iter()
-                .any(|name| name.eq_ignore_ascii_case(s))
-        };
+        let valid =
+            |s: &str| PLACEMENT_TYPES.contains(&crate::internal::command::literal_key(s).as_ref());
         match prior.next() {
             None if valid(word) => return Ok(after(input, last, choices)),
             None => {
                 return Ok(ranged(
                     input,
                     last,
-                    super::starting_with(PLACEMENT_TYPES, &word.to_ascii_lowercase()),
+                    super::literals(PLACEMENT_TYPES.iter().copied(), word),
                 ));
             }
             Some(value) if valid(value) => {}
@@ -133,13 +130,8 @@ fn candidates(
     } else {
         ORTHOGONAL
     };
-    let prefix = tail.as_bytes();
-    let mut matches = choices
-        .iter()
-        .filter(|s| {
-            s.len() > prefix.len() && s.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix)
-        })
-        .peekable();
+    let accepts = crate::internal::command::longer_prefix(tail);
+    let mut matches = choices.iter().filter(|s| accepts(s)).peekable();
     if matches.peek().is_none() {
         return Ok(Vec::new());
     }
@@ -170,6 +162,17 @@ mod tests {
 
     fn never() -> fabric::Result<Option<Position>> {
         panic!("absolute direction requested a player pose")
+    }
+
+    #[test]
+    fn direction_suffixes_use_java_case_without_replacing_previous_words() {
+        assert_eq!(candidates("ſou", true, false, never).unwrap(), ["south"]);
+        assert_eq!(candidates("eaſ", true, false, never).unwrap(), ["east"]);
+        assert_eq!(
+            candidates("EA,ſou", true, false, never).unwrap(),
+            ["EA,south"]
+        );
+        assert!(candidates("ſouth", true, false, never).unwrap().is_empty());
     }
 
     #[test]

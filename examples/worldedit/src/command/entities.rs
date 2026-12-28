@@ -17,7 +17,7 @@ use filters::Target;
 
 const ACCEPTED: &str =
     "projectiles, items, paintings, itemframes, boats, minecarts, tnt, xp, or all";
-pub(super) const TYPES: &[&str] = &[
+const TYPES: &[&str] = &[
     "projectiles",
     "items",
     "paintings",
@@ -28,6 +28,15 @@ pub(super) const TYPES: &[&str] = &[
     "xp",
     "all",
 ];
+
+pub(super) fn suggestions(input: &str) -> Vec<String> {
+    // A valid alias such as "item" binds the remover. Piston then
+    // completes the radius, whose converter has no suggestions.
+    if Target::from_alias(input).is_some() {
+        return Vec::new();
+    }
+    super::completion::literals(TYPES.iter().copied(), input)
+}
 
 impl Target {
     fn parse(raw: &str) -> Result<Self> {

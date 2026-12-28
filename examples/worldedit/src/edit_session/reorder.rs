@@ -24,7 +24,7 @@ pub(crate) enum Reorder {
 impl Reorder {
     pub const NAMES: &'static [&'static str] = &["multi", "fast", "none"];
     pub fn parse(input: &str) -> Result<Self> {
-        match input.to_ascii_lowercase().as_str() {
+        match crate::internal::command::literal_key(input).as_ref() {
             "multi" => Ok(Self::Multi),
             "fast" => Ok(Self::Fast),
             "none" => Ok(Self::None),

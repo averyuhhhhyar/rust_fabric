@@ -7,15 +7,17 @@ import dev.rustfabric.worldedit.LanguageAssets;
 import dev.rustfabric.worldedit.LocalPaths;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URL;
+import java.nio.channels.Channels;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.Set;
 import java.util.zip.CRC32;
 import java.util.zip.ZipFile;
 
@@ -28,7 +30,7 @@ public final class ArchiveUnpacker {
 
     public ArchiveUnpacker(Path unpackDir) throws IOException {
         root = LocalPaths.local(unpackDir, "Translation cache");
-        Files.createDirectories(root);
+        Files.createDirectories(root, SafeFiles.getOwnerOnlyFileAttributes(AttributeTarget.DIRECTORY));
     }
 
     public Path unpackArchive(URL archiveUrl) throws IOException {
@@ -40,18 +42,17 @@ public final class ArchiveUnpacker {
             synchronized (PUBLISH) {
                 if (published(destination)) return destination;
             }
-            var content = Files.createDirectory(work.resolve("data"));
+            var content = Files.createDirectory(work.resolve("data"),
+                    SafeFiles.getOwnerOnlyFileAttributes(AttributeTarget.DIRECTORY));
             extract(file, content);
-            Files.createFile(content.resolve(DONE));
+            Files.createFile(content.resolve(DONE), SafeFiles.getOwnerOnlyFileAttributes(AttributeTarget.FILE));
             synchronized (PUBLISH) {
                 if (!published(destination)) Files.move(content, destination);
                 return destination;
             }
         } finally {
             // Only remove this call's unpublished staging files.
-            try (var files = Files.walk(work)) {
-                for (var path : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
-            }
+            SafeFiles.tryHardToDeleteDir(work);
         }
     }
 
@@ -64,6 +65,12 @@ public final class ArchiveUnpacker {
         return true;
     }
 
+    private static OutputStream create(Path path) throws IOException {
+        var options = Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+        return Channels.newOutputStream(Files.newByteChannel(path, options,
+                SafeFiles.getOwnerOnlyFileAttributes(AttributeTarget.FILE)));
+    }
+
     private static String copy(URL archive, Path file) throws IOException {
         final MessageDigest digest;
         try {
@@ -72,7 +79,7 @@ public final class ArchiveUnpacker {
             throw new AssertionError(impossible);
         }
         try (InputStream in = LanguageAssets.open(archive);
-                var out = Files.newOutputStream(file, StandardOpenOption.CREATE_NEW)) {
+                var out = create(file)) {
             byte[] buffer = new byte[8192];
             int remaining = 8 * MIB;
             for (int n; (n = in.read(buffer)) != -1;) {
@@ -89,6 +96,7 @@ public final class ArchiveUnpacker {
         try (var zip = new ZipFile(file.toFile())) {
             if (zip.size() > 2048) throw new IOException("Too many archive entries");
             var entries = zip.entries();
+            var directories = SafeFiles.getOwnerOnlyFileAttributes(AttributeTarget.DIRECTORY);
             int remaining = 32 * MIB;
             while (entries.hasMoreElements()) {
                 var entry = entries.nextElement();
@@ -106,12 +114,12 @@ public final class ArchiveUnpacker {
                     path = path.resolve(part);
                 }
                 if (entry.isDirectory()) {
-                    Files.createDirectories(path);
+                    Files.createDirectories(path, directories);
                     continue;
                 }
                 int cap = Math.min(2 * MIB, remaining);
                 if (entry.getSize() > cap) throw new IOException("Oversized archive entry");
-                Files.createDirectories(path.getParent());
+                Files.createDirectories(path.getParent(), directories);
                 try (var in = zip.getInputStream(entry)) {
                     var data = in.readNBytes(cap + 1);
                     var crc = new CRC32();
@@ -120,7 +128,9 @@ public final class ArchiveUnpacker {
                         throw new IOException("Invalid archive entry");
                     }
                     remaining -= data.length;
-                    Files.write(path, data, StandardOpenOption.CREATE_NEW);
+                    try (var out = create(path)) {
+                        out.write(data);
+                    }
                 }
             }
         }

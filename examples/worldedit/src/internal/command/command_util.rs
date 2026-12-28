@@ -21,6 +21,20 @@ fn simple_case(c: char) -> char {
     upper.to_lowercase().next().unwrap_or(upper)
 }
 
+/// MultiKeyConverter indexes its ASCII names with String.CASE_INSENSITIVE_ORDER.
+/// Fold single characters, preserving the ordinary lowercase input without allocation.
+pub(crate) fn literal_key(input: &str) -> std::borrow::Cow<'_, str> {
+    if input
+        .as_bytes()
+        .iter()
+        .all(|b| b.is_ascii() && !b.is_ascii_uppercase())
+    {
+        input.into()
+    } else {
+        std::borrow::Cow::Owned(input.chars().map(simple_case).collect())
+    }
+}
+
 fn same_prefix(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b) || a.chars().map(simple_case).eq(b.chars().map(simple_case))
 }

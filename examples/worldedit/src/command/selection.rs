@@ -391,7 +391,7 @@ pub(super) const PLACEMENT_TYPES: &[&str] = &["world", "player", "here", "pos1",
 
 pub(super) fn placement(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let input = args.required("<placementType>")?;
-    let kind = match input.to_ascii_lowercase().as_str() {
+    let kind = match crate::internal::command::literal_key(input).as_ref() {
         "world" => PlacementType::World,
         "player" => PlacementType::Player,
         "here" => PlacementType::Here,

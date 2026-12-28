@@ -3,6 +3,9 @@ package dev.rustfabric.worldedit.replay;
 import com.sk89q.worldedit.math.BitMath;
 import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.math.MathUtils;
+import com.sk89q.worldedit.math.RegionOptimizedChunkComparator;
+import com.sk89q.worldedit.math.RegionOptimizedComparator;
 import com.sk89q.worldedit.math.Vector2;
 import com.sk89q.worldedit.math.Vector3;
 import java.util.Arrays;
@@ -113,9 +116,31 @@ public final class VectorChecks {
         emit(bad.toBlockPoint(), bad.clampY(-1, 1), bad.toVector2().round(), bad.toParserString());
     }
 
+    private static void scalarMath() {
+        assert MathUtils.class.getName().endsWith(".MathUtils");
+        emit(MathUtils.SAFE_MIN, MathUtils.divisorMod(-14, 5), MathUtils.divisorMod(14, -5),
+            MathUtils.divisorMod(Integer.MIN_VALUE, -1), MathUtils.divisorMod(1, 0));
+        double[] turns = {-720, -270, 90, 45.01, -0.0, 3_600_000_000.0, Double.POSITIVE_INFINITY};
+        emit(Arrays.stream(turns).mapToObj(MathUtils::dSin).toList(),
+            Arrays.stream(turns).mapToObj(MathUtils::dCos).toList());
+        emit(Arrays.stream(new double[]{-.1, -.5, .5, Math.nextDown(.5), Double.POSITIVE_INFINITY,
+            Double.NEGATIVE_INFINITY, Double.NaN}).mapToObj(MathUtils::roundHalfUp).toList());
+
+        var points = new BlockVector3[]{
+            BlockVector3.at(1, 7, 15), BlockVector3.at(499, 0, -1), BlockVector3.at(-1, 4, 512),
+            BlockVector3.at(-513, 1, -1), BlockVector3.at(0, -4, 0), BlockVector3.at(-1, 9, -1),
+            BlockVector3.at(0, 7, 1), BlockVector3.at(512, 3, -513), BlockVector3.at(0, 7, 0)
+        };
+        Arrays.sort(points, RegionOptimizedChunkComparator.INSTANCE);
+        emit("chunks", Arrays.asList(points));
+        Arrays.sort(points, RegionOptimizedComparator.INSTANCE);
+        emit("blocks", Arrays.asList(points));
+    }
+
     public static void main(String[] args) {
         packing();
         integers();
         floating();
+        scalarMath();
     }
 }

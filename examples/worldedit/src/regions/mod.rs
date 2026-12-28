@@ -231,13 +231,13 @@ pub(crate) enum SelectionMode {
 
 impl SelectionMode {
     pub fn parse(key: &str) -> Option<Self> {
-        match key.to_ascii_lowercase().as_str() {
+        match crate::internal::command::literal_key(key).as_ref() {
             "cuboid" => Some(Self::Cuboid),
             "extend" => Some(Self::Extend),
             "poly" => Some(Self::Polygon { extend: false }),
             "polyextend" => Some(Self::Polygon { extend: true }),
             "ellipsoid" => Some(Self::Round(Kind::Ellipsoid)),
-            "convex" => Some(Self::Convex),
+            "convex" | "hull" | "polyhedron" => Some(Self::Convex),
             "cyl" => Some(Self::Round(Kind::Cylinder)),
             "sphere" => Some(Self::Round(Kind::Sphere)),
             _ => None,

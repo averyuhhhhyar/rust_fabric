@@ -3,8 +3,14 @@ package dev.rustfabric.worldedit.replay;
 import com.google.gson.JsonParseException;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.math.Vector3;
+import com.sk89q.worldedit.util.Enums;
+import com.sk89q.worldedit.util.GuavaUtil;
 import com.sk89q.worldedit.util.WeightedChoice;
+import com.sk89q.worldedit.util.collection.DoubleArrayList;
+import com.sk89q.worldedit.util.collection.MoreStreams;
 import com.sk89q.worldedit.util.formatting.text.Component;
+import com.sk89q.worldedit.util.function.IOFunction;
+import com.sk89q.worldedit.util.function.IORunnable;
 import com.sk89q.worldedit.util.function.LevenshteinDistance;
 import com.sk89q.worldedit.util.gson.GsonUtil;
 import com.sk89q.worldedit.world.biome.BiomeData;
@@ -100,10 +106,126 @@ public final class AdapterChecks {
         System.out.println("RF_RESULT escape " + GsonUtil.stringValue("<&\n\"😺") + " " + GsonUtil.stringValue(null));
     }
 
+    private static void callbacks() {
+        var selected = Enums.findByValue(java.time.DayOfWeek.class, "unknown", "monday", "TUESDAY", "MONDAY");
+        assert Enums.findByValue(java.time.DayOfWeek.class) == null;
+        assert GuavaUtil.firstNonNull(selected, null) == selected;
+        System.out.println("RF_RESULT alias " + GuavaUtil.firstNonNull(null, selected));
+        try {
+            GuavaUtil.firstNonNull(null, null);
+            throw new AssertionError();
+        } catch (NullPointerException expected) {
+            assert Enums.findByValue(java.time.DayOfWeek.class, "bad") == null;
+        }
+        var visits = new ArrayList<String>();
+        var failure = new java.io.IOException("fixture");
+        java.util.function.Function<String, String> read = IOFunction.unchecked(value -> {
+            visits.add(value);
+            if (value == null) throw failure;
+            return value;
+        });
+        Runnable run = IORunnable.unchecked(() -> { throw failure; });
+        assert visits.isEmpty() && read.apply("text").equals("text");
+        for (Runnable action : List.<Runnable>of(() -> read.apply(null), run)) {
+            try {
+                action.run();
+                throw new AssertionError();
+            } catch (java.io.UncheckedIOException expected) {
+                assert expected.getCause() == failure;
+                visits.add("io");
+            }
+        }
+        var runtime = new IllegalStateException("fixture");
+        try {
+            IORunnable.unchecked(() -> { throw runtime; }).run();
+            throw new AssertionError();
+        } catch (IllegalStateException expected) {
+            assert expected == runtime;
+        }
+        System.out.println("RF_RESULT exceptions " + visits);
+    }
+
+    private static void pairs() {
+        var pairs = new DoubleArrayList<String, Integer>(true);
+        pairs.put("same", 1);
+        pairs.put(null, null);
+        pairs.put("same", 3);
+        var reverse = pairs.iterator();
+        var last = reverse.next();
+        var empty = reverse.next();
+        assert empty.getKey() == null && empty.getValue() == null;
+        var first = pairs.iterator(false).next();
+        assert reverse.next().getValue().equals(first.getValue()) && !reverse.hasNext();
+        System.out.println("RF_RESULT pairs " + pairs.size() + " " + last.getValue() + " " + first.getValue());
+        try {
+            reverse.next();
+            throw new AssertionError();
+        } catch (java.util.NoSuchElementException expected) {
+            assert !reverse.hasNext();
+        }
+        var rejected = new ArrayList<String>();
+        for (Runnable action : List.<Runnable>of(reverse::remove, () -> first.setValue(2))) {
+            try {
+                action.run();
+                throw new AssertionError();
+            } catch (UnsupportedOperationException expected) {
+                rejected.add("immutable");
+            }
+        }
+        pairs.clear();
+        assert first.getKey().equals("same") && last.getValue() == 3;
+        System.out.println("RF_RESULT snapshots " + pairs.size() + " " + rejected);
+    }
+
+    private static void streams() {
+        var visits = new ArrayList<String>();
+        var source = java.util.stream.Stream.of("a", null, "stop", "ignored").onClose(() -> visits.add("close"));
+        try (var head = MoreStreams.takeUntil(source, value -> {
+            visits.add(value);
+            return "stop".equals(value);
+        })) {
+            assert visits.isEmpty();
+            var values = new ArrayList<String>();
+            head.forEachOrdered(values::add);
+            assert values.equals(java.util.Arrays.asList("a", null));
+        }
+        System.out.println("RF_RESULT until " + visits);
+        visits.clear();
+        try (var head = MoreStreams.takeWhile(java.util.stream.Stream.of(1, 3, 2, 4), i -> i < 3)) {
+            head.forEachOrdered(n -> visits.add(n.toString()));
+        }
+        System.out.println("RF_RESULT while " + visits);
+        var visited = java.util.Collections.synchronizedList(new ArrayList<Integer>());
+        var parallel = java.util.stream.Stream.of(1, 2, 3, 4, 5).parallel();
+        try (var head = MoreStreams.takeUntil(parallel, n -> {
+            visited.add(n);
+            return n == 3;
+        })) {
+            assert head.isParallel();
+            var prefix = new ArrayList<Integer>();
+            head.iterator().forEachRemaining(prefix::add);
+            assert prefix.equals(List.of(1, 2)) && visited.equals(List.of(1, 2, 3)) : visited;
+        }
+
+        var bytes = java.nio.ByteBuffer.wrap(new byte[] {1, -1, 2, 3}).position(1).limit(3);
+        var slice = MoreStreams.bufferStream(bytes);
+        bytes.put(2, (byte) 9);
+        assert slice.sum() == 8;
+        System.out.println("RF_RESULT bytes " + bytes.position() + " " + bytes.limit());
+        var ints = java.nio.IntBuffer.wrap(new int[] {1, 2, 3}, 1, 2);
+        var longs = java.nio.LongBuffer.wrap(new long[] {-1, 1L << 35, 0}, 1, 1);
+        System.out.println("RF_RESULT buffers " + MoreStreams.bufferStream(ints).sum()
+                + " " + MoreStreams.bufferStream(longs).sum());
+        assert ints.position() == 1 && longs.position() == 1;
+    }
+
     public static void main(String[] args) {
         distance();
         choices();
         names();
         vectors();
+        callbacks();
+        pairs();
+        streams();
     }
 }

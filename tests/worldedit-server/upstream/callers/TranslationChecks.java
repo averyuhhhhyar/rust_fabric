@@ -22,6 +22,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -105,6 +106,12 @@ public final class TranslationChecks {
             record("key", TranslationManager.makeTranslationKey("item", "example:path/leaf"));
             var location = archives.unpackArchive(zip.toUri().toURL());
             assert Files.isRegularFile(location.resolve("fr/strings.json"));
+            if (location.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+                assert Files.getPosixFilePermissions(location.resolve("fr"))
+                        .equals(PosixFilePermissions.fromString("rwx------"));
+                assert Files.getPosixFilePermissions(location.resolve("fr/strings.json"))
+                        .equals(PosixFilePermissions.fromString("rw-------"));
+            }
             record("reuse", archives.unpackArchive(zip.toUri().toURL()).equals(location));
             var loads = new ArrayList<Locale>();
             manager.addLocaleChangeListener(loads::add, false);

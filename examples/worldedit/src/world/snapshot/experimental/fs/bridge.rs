@@ -117,11 +117,11 @@ fn chunk(root: &[u8], id: &[u8], x: i32, z: i32, out: &mut [u8]) -> i32 {
 #[fabric::java_export(class = "dev.rustfabric.worldedit.SnapshotStorage", abi = "panama")]
 fn civil(path: &[u8], output: &mut [i32]) -> bool {
     let Ok(path) = text(path) else { return false };
-    let Some(SnapshotDate::Local(parts)) = Path::new(path)
+    let Some(parts) = Path::new(path)
         .iter()
         .rev()
         .filter_map(|part| part.to_str())
-        .find_map(date::from_name)
+        .find_map(date::fields)
     else {
         return false;
     };
@@ -136,6 +136,17 @@ fn civil(path: &[u8], output: &mut [i32]) -> bool {
 mod tests {
     use super::*;
     use std::{fs, time::Duration};
+
+    #[test]
+    fn java_parser_selects_the_last_matching_name_before_calendar_validation() {
+        let mut time = [0; 6];
+        let path = b"2000-1-1/2023-02-29T12_30_60/region";
+        assert!(civil(path, &mut time));
+        assert_eq!(time, [2023, 2, 29, 12, 30, 60]);
+        assert!(!civil(b"2023-02/missing", &mut time));
+        assert!(!civil(path, &mut time[..5]));
+        assert_eq!(time, [2023, 2, 29, 12, 30, 60]);
+    }
 
     #[test]
     fn negative_epoch_and_local_time_have_fixed_width() {
