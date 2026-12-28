@@ -363,6 +363,7 @@ impl Tools {
         let protocol = plan.includes("protocol.api");
         let game = custom_events
             || protocol
+            || plan.includes("content.builtin_packs")
             || plan.includes("content.datagen")
             || plan.includes("content.items")
             || plan.includes("content.custom_fluids")

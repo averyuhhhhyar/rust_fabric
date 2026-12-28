@@ -726,6 +726,10 @@ pub fn lookup(query: &str) -> Result<Vec<ApiEntry>> {
             "fabric::content::BiomeSelector::valid_for_structure(EntryKey<tags::registry::Structure>) -> BiomeSelector",
         ),
         (
+            "content.builtin_packs",
+            "fabric::content::builtin_pack!(id, Optional | DefaultEnabled | AlwaysEnabled)",
+        ),
+        (
             "content.datagen",
             "fabric::content::DataGenerator::server_pack()",
         ),
@@ -1019,6 +1023,7 @@ mod tests {
             lookup("BiomeSpawns::register")?[0].key,
             "content.biome_spawns"
         );
+        assert_eq!(lookup("builtin_pack!")?[0].key, "content.builtin_packs");
         assert_eq!(
             lookup("DataGenerator::server_pack")?[0].key,
             "content.datagen"

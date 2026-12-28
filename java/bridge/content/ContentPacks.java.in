@@ -1,0 +1,31 @@
+package @PACKAGE@;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
+import net.fabricmc.fabric.api.resource.v1.pack.PackActivationType;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.resources.Identifier;
+
+/** Read the verified declaration index from this mod's own container. */
+final class ContentPacks {
+    private ContentPacks() {}
+
+    static void install() {
+        var container = FabricLoader.getInstance().getModContainer("@ID@").orElseThrow();
+        var index = container.findPath("@INDEX@").orElseThrow();
+        try (var input = Files.newBufferedReader(index)) {
+            for (String record; (record = input.readLine()) != null; ) {
+                int separator = record.indexOf(' ');
+                var id = Identifier.fromNamespaceAndPath("@ID@", record.substring(0, separator));
+                var activation = PackActivationType.valueOf(record.substring(separator + 1));
+                if (!ResourceLoader.registerBuiltinPack(id, container, activation)) {
+                    throw new IllegalStateException("No built-in pack " + id);
+                }
+            }
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Reading built-in packs for @ID@", failure);
+        }
+    }
+}

@@ -34,6 +34,16 @@ pub(super) fn append(mut add: impl FnMut(ApiEntry)) {
             "FlammableBlockRegistry.Entry.getBurnOdds",
         ),
         (
+            "content.static_path",
+            "BlockKey::static_land_path(impl Fn(tables::StaticPathQuery) -> Option<tables::LandPath>) -> Result<BlockKey, RegistrationError>",
+            "LandPathTypeRegistry.register",
+        ),
+        (
+            "content.copper_collection",
+            "tables::CopperStages::register_weathering(CopperStages) -> Result<(), RegistrationError>",
+            "OxidizableBlocksRegistry.registerWeatheringCopperBlocks",
+        ),
+        (
             "content.hero_gift",
             "VillagerProfessionKey::hero_gift(LootTableKey) -> Result<VillagerProfessionKey, RegistrationError>",
             "VillagerInteractionRegistries.registerGiftLootTable",
@@ -219,6 +229,16 @@ mod tests {
                 "BlockKey::fire_odds",
                 "content.fire_read",
                 "FlammableBlockRegistry.Entry.getBurnOdds",
+            ),
+            (
+                "BlockKey::static_land_path",
+                "content.static_path",
+                "LandPathTypeRegistry.register",
+            ),
+            (
+                "CopperStages::register_weathering",
+                "content.copper_collection",
+                "OxidizableBlocksRegistry.registerWeatheringCopperBlocks",
             ),
             ("SoundKey::register", "content.sound", "sounds.SoundEvent"),
             (

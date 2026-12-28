@@ -362,8 +362,16 @@ fn checked_usage() -> Result<()> {
             let rust = fs::read_to_string(path("bindings"))?;
             let mut archive = ZipArchive::new(fs::File::open(&jar)?)?;
             // A reflection escape or explicit full API must not create
-            // client services with side effects, even with all methods present.
+            // services with side effects, even with all methods present.
+            assert!(!plan.includes("content.builtin_packs"));
+            assert!(
+                archive
+                    .index_for_name(crate::native::assets::PACK_INDEX)
+                    .is_none()
+            );
+
             for name in [
+                "ContentPacks",
                 "ClientHooks",
                 "SectionStream",
                 "VulkanBridge",

@@ -62,7 +62,8 @@ impl Batch {
             .into_iter()
             .flatten()
             .map(|name| name.len() + 2)
-            .sum::<usize>();
+            .sum::<usize>()
+            + usize::from(item.food.is_some()) * super::Food::SIZE;
         if extras > LIMIT.saturating_sub(self.bytes.len() + key.0.len() + 8) {
             return Err(RegistrationError::DescriptorFull);
         }
@@ -70,7 +71,9 @@ impl Batch {
         self.bytes
             .extend_from_slice(&(key.0.len() as u16).to_be_bytes());
         self.bytes.extend_from_slice(key.0.as_bytes());
-        self.bytes.push(item.stack.unwrap_or_default());
+        // The stack count occupies only seven bits (0 means default, max 99).
+        self.bytes
+            .push(item.stack.unwrap_or_default() | (u8::from(item.food.is_some()) << 7));
         self.bytes
             .extend_from_slice(&item.durability.unwrap_or_default().to_be_bytes());
         let flags =
@@ -82,6 +85,9 @@ impl Batch {
                 | (u8::from(egg.is_some()) << 6)
                 | (u8::from(item.block_item) << 7),
         );
+        if let Some(food) = item.food {
+            food.encode(&mut self.bytes);
+        }
         if let Some(handler) = item.use_item {
             self.handlers.push(handler);
         }

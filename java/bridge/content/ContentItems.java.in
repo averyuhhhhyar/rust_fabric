@@ -73,6 +73,24 @@ final class ContentItems {
     }
     // @end
 
+    // @if content.food
+    private static void applyFood(ByteBuffer data, Item.Properties properties) {
+        if (data.remaining() < 8) throw invalid();
+        int nutrition = Byte.toUnsignedInt(data.get());
+        int always = Byte.toUnsignedInt(data.get());
+        float modifier = data.getFloat();
+        int ticks = Short.toUnsignedInt(data.getShort());
+        if (always > 1 || modifier < 0 || !Float.isFinite(modifier)
+                || !Float.isFinite(2.0f * nutrition * modifier)) throw invalid();
+        var food = new net.minecraft.world.food.FoodProperties.Builder()
+            .nutrition(nutrition).saturationModifier(modifier);
+        if (always != 0) food.alwaysEdible();
+        if (ticks == 0) properties.food(food.build());
+        else properties.food(food.build(), net.minecraft.world.item.component.Consumables.defaultFood()
+            .consumeSeconds(ticks / 20.0f).build());
+    }
+    // @end
+
     static void register(ByteBuffer data) {
         // RFI1, then (u16 length, ASCII identifier, u8 count, i32 uses, u8 flags).
         // Validate the whole batch before constructing intrusive registry holders.
@@ -105,10 +123,18 @@ final class ContentItems {
             int count = Byte.toUnsignedInt(data.get());
             int uses = data.getInt();
             int flags = Byte.toUnsignedInt(data.get());
+            // @if content.food
+            boolean edible = (count & 128) != 0;
+            count &= 127;
+            if (edible && (uses != 0 || (flags & (16 | 64 | 128)) != 0)) throw invalid();
+            // @end
             if (count > 99 || uses < 0 || (uses > 0 && count > 1) || (flags & ~allowed) != 0) throw invalid();
             var properties = new Item.Properties().setId(key);
             if (count != 0) properties.stacksTo(count);
             if (uses != 0) properties.durability(uses);
+            // @if content.food
+            if (edible) applyFood(data, properties);
+            // @end
             if ((flags & 8) != 0) properties.fireResistant();
             switch (flags & 7) {
                 case 0 -> { }

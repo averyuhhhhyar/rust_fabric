@@ -13,6 +13,39 @@ use syn::{
     Error, Ident, LitChar, LitFloat, LitInt, LitStr, Token, braced, bracketed, parse::ParseStream,
 };
 
+pub fn builtin_pack(input: ParseStream<'_>) -> syn::Result<TokenStream> {
+    let id: LitStr = input.parse()?;
+    input.parse::<Token![,]>()?;
+    let activation: Ident = input.parse()?;
+    let mode = match activation.to_string().as_str() {
+        "Optional" => "NORMAL",
+        "DefaultEnabled" => "DEFAULT_ENABLED",
+        "AlwaysEnabled" => "ALWAYS_ENABLED",
+        _ => {
+            return Err(Error::new(
+                activation.span(),
+                "expected Optional, DefaultEnabled or AlwaysEnabled",
+            ));
+        }
+    };
+    if !input.is_empty() {
+        input.parse::<Token![,]>()?;
+    }
+    let record = encode(
+        &id,
+        "builtin_pack",
+        BTreeMap::from([("activation".to_owned(), mode.to_owned())]),
+    )?;
+    Ok(quote!({
+        if ::fabric::__private::CONTENT_BUILTIN_PACKS {
+            ::fabric::__private::package_data!(#record);
+        } else {
+            let _ =
+                ::fabric::__private::omitted::<()>("__rustfabric_use_v2[content.builtin_packs]__");
+        }
+    }))
+}
+
 pub fn flat_dimension(input: ParseStream<'_>) -> syn::Result<TokenStream> {
     declaration(input, "flat_dimension")
 }
@@ -345,6 +378,23 @@ fn declaration(input: ParseStream<'_>, kind: &str) -> syn::Result<TokenStream> {
 mod tests {
     use super::*;
     use syn::parse::Parser;
+
+    #[test]
+    fn builtin_packs_require_a_literal_and_known_activation() {
+        assert!(
+            builtin_pack
+                .parse_str(r#""amber:extra",DefaultEnabled,"#)
+                .is_ok()
+        );
+        for bad in [
+            r#""amber:extra""#,
+            r#""amber:extra",Default"#,
+            r#"name,Optional"#,
+            r#""amber:extra",AlwaysEnabled,Optional"#,
+        ] {
+            assert!(builtin_pack.parse_str(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn flat_dimensions_keep_bottom_to_top_order_and_validate_height() {

@@ -74,6 +74,15 @@ const INITIALIZERS: [(&str, &str, &str, &str); 4] = [
 
 fn metadata(m: &Mod, package: &Package, plan: &Plan) -> Result<Value> {
     ensure!(
+        plan.includes("content.builtin_packs") == m.assets.has_builtin_packs(),
+        "built-in pack declarations disagree with selected helpers"
+    );
+    ensure!(
+        !m.assets.has_builtin_packs() || m.flags & 1 != 0,
+        "built-in packs require common initialization"
+    );
+
+    ensure!(
         m.package == package.name.as_str(),
         "native library belongs to {}, expected {}",
         m.package,
@@ -591,6 +600,9 @@ fn bridge(m: &Mod, libs: &[Library], plan: &Plan) -> Result<String> {
         // Spawn eggs need an installed entity type when their properties are built.
         install.insert_str(0, "if (kind == 1) ContentMobs.install();\n            ");
     }
+    if plan.includes("content.builtin_packs") {
+        install.insert_str(0, "if (kind == 1) ContentPacks.install();\n            ");
+    }
     if plan.includes("content.registry_sync") {
         // Subscribe before the first registry write, including our own mobs.
         install.insert_str(0, "if (kind == 1) ContentSync.install();\n            ");
@@ -651,18 +663,11 @@ fn prepare_java(
     fs::write(&native, body)?;
     let mut javac = tools.java("javac")?;
     let sources = hooks::java_sources(package, tmp, &mut javac)?;
-    let mut groups = Vec::new();
-    if needs_authlib(plan) {
-        groups.push("authlib");
-    }
-    if plan.includes("content.datagen") {
-        groups.extend(["fabric-datagen", "guava"]);
-    }
     let provided = tools.java_provided(
         &package.metadata["fabric"],
         sources,
         needs_netty(plan),
-        &groups,
+        &provided_groups(plan),
         &nested,
     )?;
     let mut cp = if hooks::mixins(m) || sources {
@@ -751,6 +756,50 @@ fn prepare_java(
 
 // Javac resolves each listener's complete SAM descriptor, including
 // GameProfile even for lambdas whose sender argument is unused.
+fn provided_groups(plan: &Plan) -> Vec<&'static str> {
+    let mut groups = Vec::new();
+    if needs_authlib(plan) {
+        groups.push("authlib");
+    }
+    if plan.includes("content.builtin_packs") {
+        groups.push("fabric-resource-loader");
+    }
+    if plan.includes("content.datagen") {
+        groups.extend(["fabric-datagen", "guava"]);
+    } else if plan.includes("content.copper_collection") {
+        // HoneycombItem.WAXABLES exposes the game's BiMap in its public signature.
+        groups.push("guava");
+    }
+    groups
+}
+
+#[test]
+fn wax_table_validation_uses_the_game_classpath_only_for_families() -> Result<()> {
+    use fabric_codegen::usage::{Mode, Selection};
+    for (markers, expected) in [
+        (vec![], vec![]),
+        (vec!["waxing", "oxidation", "static_path"], vec![]),
+        (vec!["copper_collection"], vec!["guava"]),
+        (vec!["builtin_packs"], vec!["fabric-resource-loader"]),
+        (
+            vec!["builtin_packs", "copper_collection", "datagen"],
+            vec!["fabric-resource-loader", "fabric-datagen", "guava"],
+        ),
+        (
+            vec!["copper_collection", "datagen"],
+            vec!["fabric-datagen", "guava"],
+        ),
+    ] {
+        let keys = markers
+            .iter()
+            .map(|marker| format!("content.{marker}"))
+            .collect();
+        let plan = Selection::new(Mode::Selected, keys).plan()?;
+        assert_eq!(provided_groups(&plan), expected);
+    }
+    Ok(())
+}
+
 fn needs_authlib(plan: &Plan) -> bool {
     plan.adapter_events()
         .any(|event| event.args.iter().any(|arg| arg.ty == "GameProfile"))
@@ -1502,6 +1551,11 @@ fn inspect(project: &Project, jar: &Path) -> Result<String> {
         platform()
     );
     m.assets.check_overlays(
+        archive
+            .file_names_raw()
+            .filter_map(|path| str::from_utf8(path).ok()),
+    )?;
+    m.assets.check_builtin_packs(
         archive
             .file_names_raw()
             .filter_map(|path| str::from_utf8(path).ok()),

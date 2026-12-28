@@ -201,11 +201,13 @@ public final class FabricEventsTest implements FabricClientGameTest {
             GetterClientChecks.verify(context, world);
             dial = SwitchChecks.place(context, world);
             int preparations = dev.tests.RenderProbe.preparations();
+            context.runOnClient(ClientPackChecks::verify);
             actor = MobRendererChecks.trackAndReload(context, world);
             RenderChecks.after(context, preparations);
             dial.afterReload(context);
             liquid.verify(context, world);
             context.runOnClient(ItemClientChecks::afterReload);
+            context.runOnClient(ClientPackChecks::verify);
             MenuClientChecks.run(context, world);
             context.runOnClient(BlockAssetChecks::afterReload);
             context.runOnClient(FluidClientChecks::afterReload);
@@ -229,6 +231,7 @@ public final class FabricEventsTest implements FabricClientGameTest {
             world.getServer().runOnServer(GameRuleTest::saved);
             context.runOnClient(client -> DimensionChecks.climate(client.level));
             world.getServer().runOnServer(DimensionChecks::reopen);
+            context.runOnClient(ClientPackChecks::verify);
             MobRendererChecks.reconnected(context, world, actor);
             dial.toggle(context, world, true);
             liquid.verify(context, world);

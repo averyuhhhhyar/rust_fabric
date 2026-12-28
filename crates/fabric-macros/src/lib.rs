@@ -105,6 +105,16 @@ pub fn loot_table(input: TokenStream) -> TokenStream {
         .into()
 }
 
+/// Register a built-in resource or data pack during common initialization.
+/// Use a mod-owned identifier and Optional, DefaultEnabled or AlwaysEnabled.
+#[proc_macro]
+pub fn builtin_pack(input: TokenStream) -> TokenStream {
+    data::builtin_pack
+        .parse(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
 /// Declare ordered mod-dependent directories for Fabric pack overlays.
 /// See the content module for base files and condition syntax.
 #[proc_macro]

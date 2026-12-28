@@ -131,6 +131,24 @@
 //! Defaults are one roll, one item and weight one. Use one to 64 entries.
 //! `when` supports the same conditions as recipes and advancements.
 //!
+//! # Built-in packs
+//!
+//! ```
+//! use fabric::content::builtin_pack;
+//! builtin_pack!("amber:extra", DefaultEnabled);
+//! ```
+//!
+//! Declare [builtin_pack!] from reachable common initialization code.
+//! Supply files under `resources/resourcepacks/extra/data/<namespace>/`,
+//! `resources/resourcepacks/extra/assets/<namespace>/`, or both. Use your
+//! mod ID and a single path segment of at most 64 bytes. The framework
+//! writes each pack's `pack.mcmeta` and registers packs in ID order.
+//!
+//! `Optional` starts disabled. `DefaultEnabled` starts enabled and users can
+//! disable it. `AlwaysEnabled` requires it. Existing saves and client choices
+//! can override defaults. Use overlays for conditional layers of the base
+//! mod pack. Built-in packs have their own roots, kept out of datagen exports.
+//!
 //! # Conditional pack overlays
 //!
 //! [pack_overlays!] writes the root `pack.mcmeta`. Declare all directories
@@ -248,6 +266,8 @@ impl DataGenerator {
 }
 
 pub mod attachment;
+mod food;
+pub use food::Food;
 pub mod creative;
 pub mod sound;
 pub use sound::SoundKey;
@@ -299,8 +319,8 @@ fabric_bindings::if_content_block_use! {
     pub use block::use_block;
 }
 pub use fabric_macros::{
-    advancement, block, block_tag, flat_dimension, item, item_tag, loot_table, mob, ore,
-    pack_overlays, recipe, surface_scatter,
+    advancement, block, block_tag, builtin_pack, flat_dimension, item, item_tag, loot_table, mob,
+    ore, pack_overlays, recipe, surface_scatter,
 };
 
 mod block;
@@ -399,6 +419,7 @@ pub enum Rarity {
 #[derive(Clone, Copy, Debug)]
 #[must_use]
 pub struct Item {
+    food: Option<Food>,
     stack: Option<u8>,
     durability: Option<i32>,
     rarity: Option<Rarity>,
@@ -418,6 +439,7 @@ impl Default for Item {
 impl Item {
     pub const fn new() -> Self {
         Self {
+            food: None,
             stack: None,
             durability: None,
             rarity: None,
@@ -485,6 +507,16 @@ impl Item {
     }
 
     fn validate(self) -> Result<(), RegistrationError> {
+        if let Some(food) = self.food {
+            if self.use_item.is_some()
+                || self.egg.is_some()
+                || self.block_item
+                || self.durability.is_some()
+            {
+                return Err(RegistrationError::IncompatibleFood);
+            }
+            food.validate()?;
+        }
         if self.block_item && (self.use_item.is_some() || self.egg.is_some()) {
             return Err(RegistrationError::IncompatibleBlockItem);
         }
@@ -520,6 +552,9 @@ pub enum RegistrationError {
     OutsideInitializer,
     ForeignNamespace,
     Duplicate,
+    InvalidSaturation,
+    InvalidEatingDuration,
+    IncompatibleFood,
     InvalidStackSize,
     InvalidDurability,
     StackableDamageable,
@@ -556,6 +591,9 @@ impl fmt::Display for RegistrationError {
             OutsideInitializer => "register content on the common initializer thread",
             ForeignNamespace => "the namespace must match the mod ID",
             Duplicate => "duplicate registration in this registry",
+            InvalidSaturation => "food requires a finite nonnegative saturation modifier and result",
+            InvalidEatingDuration => "food requires at least one tick to consume",
+            IncompatibleFood => "food conflicts with a custom use action, egg, block item or durability",
             InvalidStackSize => "expected an item stack size from 1 to 99",
             InvalidDurability => "expected positive item durability",
             StackableDamageable => "a damageable item must have a stack size of one",

@@ -116,7 +116,20 @@ counts below.
 
 ### Which callbacks fired?
 
-The [all-events fixture](../tests/fixtures/all-events) at `256866ab`
+The Linux [all-events GameTest](testing.md) used the `ef21f452` release
+and an expanded test mod. Run the client test with
+`RUST_FABRIC_NETWORK_EVENTS=loopback` to exercise both stages. One client
+JVM recorded a first invocation for **all 234 numbered callback IDs**.
+The integrated world reached 225. Failed login and configuration attempts,
+a successful connection and channel removal added nine over loopback.
+
+The integrated stage includes explicit probes. Direct Fabric invokers and
+lookups exercised 69 IDs, including 65 first observations. Five passes
+through 21 screen inputs produced 105 native entries. These groups overlap
+with other activity. A first invocation establishes that the listener ran.
+Comparing its decisions and side effects with Java requires separate tests.
+
+The earlier [all-events fixture](../tests/fixtures/all-events) at `256866ab`
 registered all 234 callback IDs. Each side logged the first invocation
 of each ID. This is a regression baseline for one workload.
 

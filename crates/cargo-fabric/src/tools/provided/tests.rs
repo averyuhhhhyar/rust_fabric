@@ -44,6 +44,27 @@ fn profile_adapters_reuse_explicit_game_supplied_authlib() -> Result<()> {
 }
 
 #[test]
+fn builtin_pack_loader_is_opt_in() -> Result<()> {
+    let tmp = tempdir()?;
+    let tools = Tools::in_directory(tmp.path(), true)?;
+    let mut selected = Vec::new();
+    tools
+        .manifest
+        .add_group("fabric-resource-loader", &mut selected)?;
+    assert_eq!(selected.len(), 1);
+    let module = "/fabric-resource-loader-v1/";
+    assert!(selected[0].0.contains(module));
+    assert!(
+        !tools
+            .manifest
+            .classpath
+            .iter()
+            .any(|dep| dep.0.contains(module))
+    );
+    Ok(())
+}
+
+#[test]
 fn datagen_provider_dependencies_are_opt_in_and_deduplicated() -> Result<()> {
     let tmp = tempdir()?;
     let tools = Tools::in_directory(tmp.path(), true)?;

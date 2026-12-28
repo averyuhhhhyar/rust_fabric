@@ -42,9 +42,25 @@ generation run. This opt-in provider does not implement arbitrary Java
 generators or build registries. If you also declare a Java data generator,
 assign different output paths. The CLI keeps the generated `data/` tree and
 discards the temporary generator cache and unrelated files. It checks every
-selected Rust file against
-its packaged digest. A changed or missing file fails the export.
+selected Rust file against its packaged digest. A changed or missing file fails the export.
 
 For offline use, populate the managed dependencies first. The isolated
 offline profile requires the existing Linux shared server test cache via
 `RUST_FABRIC_TEST_SERVER_CACHE`. Other systems can use online preparation.
+
+## Checking the CLI with existing builds
+
+Run this check from the framework workspace root with a CLI and two
+host-compatible fixture JARs from the same revision. Use a single dedicated
+server reservation on a shared host. Add `--offline` with a prepared cache.
+
+```sh
+python3 scripts/test-datagen.py "$CARGO_FABRIC" "$HELLO_WORLD_JAR" "$LIFECYCLE_JAR"
+```
+
+The check first verifies that HelloWorld has no provider. It then exports
+the lifecycle fixture twice under a disposable Cargo target, checks every
+generated file against the packaged digest and confirms that the second run
+leaves the first export intact. The export contains both enabled and
+suppressed resources. The lifecycle GameTest checks which recipes,
+advancements and loot tables the game actually loads.

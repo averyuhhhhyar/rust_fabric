@@ -10,6 +10,16 @@ pub(crate) const INDEX: &str = "META-INF/rustfabric/datagen.sha256";
 const TEMPLATE: &str = include_str!("../../../../java/bridge/content/ServerPack.java.in");
 
 pub(super) fn compile(m: &Mod, plan: &Plan, tmp: &Path, javac: &mut Command) -> Result<()> {
+    if plan.includes("content.builtin_packs") {
+        let file = tmp.join("ContentPacks.java");
+        let source = include_str!("../../../../java/bridge/content/ContentPacks.java.in")
+            .replace("@PACKAGE@", &m.namespace)
+            .replace("@ID@", &m.id)
+            .replace("@INDEX@", crate::native::assets::PACK_INDEX);
+        fs::write(&file, source)?;
+        javac.arg(file);
+    }
+
     if plan.includes("content.datagen") {
         let file = tmp.join("ServerPack.java");
         let source = TEMPLATE
@@ -39,6 +49,18 @@ pub(super) fn inspect(
     archive: &mut ZipArchive<fs::File>,
     prefix: &str,
 ) -> Result<()> {
+    let packs = plan.includes("content.builtin_packs");
+    ensure!(
+        archive
+            .index_for_name(&format!("{prefix}/ContentPacks.class"))
+            .is_some()
+            == packs
+            && archive
+                .index_for_name(crate::native::assets::PACK_INDEX)
+                .is_some()
+                == packs,
+        "built-in pack adapter and index must match their selection"
+    );
     if !plan.includes("content.datagen") {
         ensure!(
             archive.index_for_name(INDEX).is_none(),

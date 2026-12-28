@@ -544,6 +544,7 @@ public final class ContentTest {
 
     @GameTest
     public void declaredItems(GameTestHelper test) {
+        FoodChecks.verify(test);
         checkContainers(test);
         var plain = item("plain");
         test.assertTrue(plain.getDescriptionId().equals("item.rustfabric_lifecycle.plain"), "Item key");

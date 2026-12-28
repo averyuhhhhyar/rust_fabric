@@ -20,7 +20,12 @@ public final class InputChecks implements FabricClientGameTest {
     private record Recording(Screen screen, List<Integer> entries) {}
     private static final ThreadLocal<Recording> RECORDING = new ThreadLocal<>();
 
+    private static final String NETWORK_MODE = System.getenv("RUST_FABRIC_NETWORK_EVENTS");
+
     public static void enter(int id, Object first) {
+        if (NETWORK_MODE != null) NetworkChecks.enter(id & Integer.MAX_VALUE);
+        InvokerChecks.enter(id);
+        WorldChecks.enter(id);
         if (!(first instanceof Screen)) return;
         var recording = RECORDING.get();
         if (recording != null && recording.screen() == first) recording.entries().add(id);
@@ -28,9 +33,17 @@ public final class InputChecks implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        if (NETWORK_MODE != null && !"loopback".equals(NETWORK_MODE)) {
+            throw new AssertionError("Unknown network test");
+        }
         try (var world = context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
             context.waitTicks(5);
+            WorldChecks.run(context, world);
+            TransitionChecks.run(context, world);
+            System.out.println("RUST_FABRIC_INVOKERS_BEGIN");
+            world.getServer().runOnServer(ServerInvokerChecks::run);
+            context.runOnClient(InvokerChecks::run);
             context.runOnClient(client -> {
                 if (!client.isSameThread()) throw new AssertionError("Screen input off the client thread");
                 // These screens are never shown. Probe the real Fabric invokers
@@ -50,6 +63,10 @@ public final class InputChecks implements FabricClientGameTest {
                 if (!ids.equals(exercise(second))) throw new AssertionError("Other screen callbacks changed");
                 System.out.println("RUST_FABRIC_INPUT_END routes=" + ids.size() + " passes=5");
             });
+        }
+        if (NETWORK_MODE != null) {
+            context.waitFor(client -> client.level == null && client.player == null, 300);
+            NetworkChecks.run(context);
         }
         System.out.println("RUST_FABRIC_CLIENT_OK");
     }

@@ -58,6 +58,12 @@
         "96d3dd843dc2911de01cdabcd50064cb9e860353102a0a78c96fd833d396fc7d"
       ]
     ],
+    "fabric-resource-loader": [
+      [
+        "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-resource-loader-v1/3.1.9+d014d2f6ed/fabric-resource-loader-v1-3.1.9+d014d2f6ed.jar",
+        "6f790c425a22942ee3171a46b993fcc4d5a5fe9793b5b8e963f96478a6160aac"
+      ]
+    ],
     "fabric-datagen": [
       [
         "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-data-generation-api-v1/28.0.18+a5185b5eed/fabric-data-generation-api-v1-28.0.18+a5185b5eed.jar",

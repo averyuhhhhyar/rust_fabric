@@ -308,11 +308,15 @@ pub(super) fn schema_fingerprint(catalog: &str, statics: &str) -> String {
     digest.update(b":item-fluids-v1:RFC1:full16-zero8-empty16-fluid16-droplets64");
     digest.update(b":storage-hand-v1:player_xyzd_hand32-plain-qty64-policy32-fill8");
     digest.update(b":table-read-v1:provider8-path8:fire-i32x2");
+    digest.update(b":state-rule-v1:RFC2:13-copper-8keys16:14-path-light4-neighbor1-lit3x32");
     digest.update(b":render-data-v1:RFB1:sound-bit64:i32be:view-i32-biome-id");
     digest.update(b":item-store-v1:RFB1:lighting-bit32-slotcount8-limit8-mask8");
     digest.update(b":storage-v3:RFB1:bit128-capacity64-mask8:lighting-bit16-channel16-capacity64-mask8:face32-family32-optional-channel:views-u16id-components8-amount64-capacity64:qty64-policy32-operation32-target_xyzd32");
     digest.update(b":block-switch-v1:RFB1:lighting-bit64:slot-xyz-facing-lit32-decision32");
     digest.update(b":content-blocks-v1:RFB1:be-u16-ascii:u8-strength1-tool2-noCollision4-noOcclusion8-use16-entity32-tick64:light8:sound8:strength-f32x2:initial-i32");
+    digest.update(
+        b":food-v1:RFI1:count-bit128:nutrition8-always8-saturation-modifier-f32-duration16",
+    );
     digest.update(b":content-items-v1:RFI1:be-u16-ascii:u8-count:i32-uses:u8-rarity-fire8-use16-tab32:tab-u16-ascii:egg64-u16-ascii:block128");
     digest.update(b":mob-attributes2:n8:key16:f64:flags8:range64x2:mod8:key16:f64:op8");
     digest.update(b":mob-goals4:n8:priority8:flags8:target16:dispatch-iiiifij-j");
@@ -387,8 +391,10 @@ pub fn linked_registration(key: &str) -> bool {
     matches!(
         key,
         "content.items"
+            | "content.builtin_packs"
             | "content.datagen"
             | "content.data"
+            | "content.food"
             | "content.item_use"
             | "content.creative"
             | "content.registry_tables"
@@ -398,6 +404,8 @@ pub fn linked_registration(key: &str) -> bool {
             | "content.fire_read"
             | "content.path_read"
             | "content.table_read"
+            | "content.static_path"
+            | "content.copper_collection"
             | "content.game_event.emit.v1"
             | "content.fire_block"
             | "content.flame_block"
@@ -1072,9 +1080,11 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         "content.block_item".into(),
         vec!["content.blocks".into(), "content.items".into()],
     );
+    graph.insert("content.builtin_packs".into(), vec!["content.data".into()]);
     graph.insert("content.datagen".into(), vec!["content.data".into()]);
     graph.insert("content.data".into(), vec![]);
     graph.insert("content.items".into(), vec![]);
+    graph.insert("content.food".into(), vec!["content.items".into()]);
     graph.insert("content.mobs".into(), vec![]);
     graph.insert("content.attributes.builder.v1".into(), vec![]);
     graph.insert(
@@ -1135,6 +1145,7 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
         "content.sound",
         "content.fire_tag",
         "content.fire_odds",
+        "content.copper_collection",
         "content.path_kinds",
         "content.oxidation",
         "content.waxing",
@@ -1142,7 +1153,11 @@ pub(super) fn plan(api: &Projection, report: &Report, selection: Selection) -> R
     ] {
         graph.insert(key.into(), vec!["content.registry_tables".into()]);
     }
-    for key in ["content.land_path", "content.dynamic_path"] {
+    for key in [
+        "content.land_path",
+        "content.dynamic_path",
+        "content.static_path",
+    ] {
         graph.insert(key.into(), vec!["content.path_kinds".into()]);
     }
     graph.insert("content.creative_tabs".into(), vec![]);
@@ -1396,6 +1411,7 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
     let json = serde_json::to_string(&plan.selection)?;
     let mut options = [
         ("subset", true),
+        ("content_food", plan.includes("content.food")),
         ("content_item_use", plan.includes("content.item_use")),
         ("content_creative", plan.includes("content.creative")),
         (
@@ -1407,6 +1423,11 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("content_game_event", plan.includes("content.game_event")),
         ("content_fire_read", plan.includes("content.fire_read")),
         ("content_path_read", plan.includes("content.path_read")),
+        ("content_static_path", plan.includes("content.static_path")),
+        (
+            "content_copper_collection",
+            plan.includes("content.copper_collection"),
+        ),
         (
             "content_game_event_emit",
             plan.includes("content.game_event.emit.v1"),
@@ -1650,6 +1671,10 @@ pub fn prepare(dir: &Path, selection: &Selection) -> Result<PathBuf> {
         ("content_block_tick", plan.includes("content.block_tick")),
         ("content_block_use", plan.includes("content.block_use")),
         ("content_block_item", plan.includes("content.block_item")),
+        (
+            "content_builtin_packs",
+            plan.includes("content.builtin_packs"),
+        ),
         ("content_datagen", plan.includes("content.datagen")),
         ("content_data", plan.includes("content.data")),
         ("content_items", plan.includes("content.items")),
@@ -2260,6 +2285,29 @@ mod tests {
     }
 
     #[test]
+    fn food_selects_only_the_item_writer() -> Result<()> {
+        let plan = select(&["content.food"])?;
+        assert!(plan.includes("content.items") && plan.includes("content.food"));
+        for key in [
+            "content.item_use",
+            "table.items",
+            "content.creative",
+            "content.blocks",
+            "content.spawn_egg",
+        ] {
+            assert!(!plan.includes(key));
+        }
+        assert!(!plan.snapshots() && plan.events.is_empty());
+        assert!(!select(&["content.items"])?.includes("content.food"));
+        assert!(
+            !Selection::new(Mode::Full, Default::default())
+                .plan()?
+                .includes("content.food")
+        );
+        Ok(())
+    }
+
+    #[test]
     fn registry_tables_select_only_the_requested_operations() -> Result<()> {
         let features = [
             "content.sound",
@@ -2267,6 +2315,8 @@ mod tests {
             "content.fire_odds",
             "content.hero_gift",
             "content.game_event",
+            "content.static_path",
+            "content.copper_collection",
             "content.dynamic_path",
             "content.land_path",
             "content.oxidation",
@@ -2284,7 +2334,10 @@ mod tests {
             assert!(plan.includes("content.registry_tables"));
             assert_eq!(
                 plan.includes("content.path_kinds"),
-                matches!(key, "content.land_path" | "content.dynamic_path")
+                matches!(
+                    key,
+                    "content.land_path" | "content.dynamic_path" | "content.static_path"
+                )
             );
             for other in features {
                 assert_eq!(plan.includes(other), key == other);
@@ -2722,6 +2775,26 @@ mod tests {
         }
         assert!(
             !Selection::new(Mode::Full, Default::default())
+                .plan()?
+                .includes(key)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn only_builtin_packs_select_the_loader() -> Result<()> {
+        let key = "content.builtin_packs";
+        let plan = select(&[key])?;
+        assert!(plan.includes("content.data") && plan.includes(key) && plan.events.is_empty());
+        assert!(!plan.includes("content.datagen") && !plan.includes("content.server_data"));
+        assert!(!select(&["content.datagen"])?.includes(key));
+        assert!(
+            !Selection::new(Mode::Full, Default::default())
+                .plan()?
+                .includes(key)
+        );
+        assert!(
+            Selection::new(Mode::Full, [key.to_owned()].into())
                 .plan()?
                 .includes(key)
         );

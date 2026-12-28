@@ -10,6 +10,7 @@ mod conditions;
 mod ingredients;
 mod loot;
 mod overlays;
+mod packs;
 mod worldgen;
 
 type Fields<'a> = BTreeMap<&'a str, &'a str>;
@@ -107,6 +108,9 @@ impl Assets {
                 options.insert(name, value).is_none(),
                 "duplicate option {name}"
             );
+        }
+        if kind == "builtin_pack" {
+            return self.builtin_pack(id, path, options);
         }
         if kind == "pack_overlays" {
             return self.overlays(owner, path, options);

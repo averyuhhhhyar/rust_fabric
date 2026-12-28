@@ -612,6 +612,9 @@ macro_rules! if_content_blocks {
 pub const CONTENT_BLOCK_ITEM: bool = cfg!(rf_content_block_item);
 
 #[doc(hidden)]
+pub const CONTENT_BUILTIN_PACKS: bool = cfg!(rf_content_builtin_packs);
+
+#[doc(hidden)]
 pub const CONTENT_DATAGEN: bool = cfg!(rf_content_datagen);
 
 // The discovery binary keeps just the feature edge. Only selected code emits
@@ -711,6 +714,8 @@ macro_rules! if_content_block_use {
 }
 
 #[doc(hidden)]
+pub const CONTENT_FOOD: bool = cfg!(rf_content_food);
+#[doc(hidden)]
 pub const CONTENT_ITEM_USE: bool = cfg!(rf_content_item_use);
 
 #[cfg(rf_content_item_use)]
@@ -740,6 +745,10 @@ pub const CONTENT_GAME_EVENT: bool = cfg!(rf_content_game_event);
 pub const CONTENT_FIRE_READ: bool = cfg!(rf_content_fire_read);
 #[doc(hidden)]
 pub const CONTENT_PATH_READ: bool = cfg!(rf_content_path_read);
+#[doc(hidden)]
+pub const CONTENT_STATIC_PATH: bool = cfg!(rf_content_static_path);
+#[doc(hidden)]
+pub const CONTENT_COPPER_COLLECTION: bool = cfg!(rf_content_copper_collection);
 #[doc(hidden)]
 pub const CONTENT_GAME_EVENT_EMIT: bool = cfg!(rf_content_game_event_emit);
 #[doc(hidden)]

@@ -68,6 +68,7 @@ pub fn register() -> Result<(), RegistrationError> {
         .flammable(9, 40)?
         .land_path(Some(LandPath::Fire), Some(LandPath::FireInNeighbor))?;
     ItemKey::parse("rustfabric_lifecycle:plain")?.villager_compostable()?;
+    register_family()?;
     Ok(())
 }
 
@@ -141,5 +142,72 @@ fn register_ring() -> Result<(), RegistrationError> {
         }
         Ok(InteractionResult::SuccessServer)
     }))?;
+    Ok(())
+}
+
+fn register_family() -> Result<(), RegistrationError> {
+    use fabric::content::tables::CopperStages;
+    let weathering = CopperStages {
+        unaffected: block!(
+            "rustfabric_lifecycle:plate",
+            model = "minecraft:block/copper_block"
+        )?
+        .register(Block::new().weathering(CopperAge::Unaffected))?,
+        exposed: block!(
+            "rustfabric_lifecycle:exposed_plate",
+            model = "minecraft:block/exposed_copper"
+        )?
+        .register(Block::new().weathering(CopperAge::Exposed))?,
+        weathered: block!(
+            "rustfabric_lifecycle:weathered_plate",
+            model = "minecraft:block/weathered_copper"
+        )?
+        .register(Block::new().weathering(CopperAge::Weathered))?,
+        oxidized: block!(
+            "rustfabric_lifecycle:oxidized_plate",
+            model = "minecraft:block/oxidized_copper"
+        )?
+        .register(Block::new().weathering(CopperAge::Oxidized))?,
+    };
+    let waxed = CopperStages {
+        unaffected: block!(
+            "rustfabric_lifecycle:waxed_plate",
+            model = "minecraft:block/copper_block"
+        )?
+        .register(Block::new())?,
+        exposed: block!(
+            "rustfabric_lifecycle:waxed_exposed_plate",
+            model = "minecraft:block/exposed_copper"
+        )?
+        .register(Block::new())?,
+        weathered: block!(
+            "rustfabric_lifecycle:waxed_weathered_plate",
+            model = "minecraft:block/weathered_copper"
+        )?
+        .register(Block::new())?,
+        oxidized: block!(
+            "rustfabric_lifecycle:waxed_oxidized_plate",
+            model = "minecraft:block/oxidized_copper"
+        )?
+        .register(Block::new().light(11).switchable(|state| Some(!state.lit)))?,
+    };
+
+    weathering.register_weathering(waxed)?;
+    assert_eq!(
+        weathering.register_weathering(waxed),
+        Err(RegistrationError::Duplicate)
+    );
+    waxed.oxidized.static_land_path(|state| {
+        match (state.lit, state.light_emission, state.neighbor) {
+            (Some(true), 11, false) => Some(LandPath::Fire),
+            (Some(true), 11, true) => Some(LandPath::FireInNeighbor),
+            (Some(false), 0, false) => Some(LandPath::Open),
+            _ => None,
+        }
+    })?;
+    assert_eq!(
+        waxed.oxidized.land_path(None, Some(LandPath::Fire)),
+        Err(RegistrationError::Duplicate)
+    );
     Ok(())
 }

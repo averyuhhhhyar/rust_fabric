@@ -76,11 +76,11 @@ Keep [dependency findings](DEFECTS.md) separate.
   separate from this live tick test.
 - [x] Map all 200 public static event fields in the pinned API to 198
   callback registrations. Preserve both deprecated rendering aliases.
-- [ ] Trigger the [remaining callbacks](docs/fabric-coverage.md#what-the-game-tests-exercise)
-  on Linux. Keep a per-ID record of normal gameplay and explicit invoker
-  probes. The 234-event Linux run reached 125 callbacks across both sides,
-  including 21 explicit screen input probes. Drive the other 109 with
-  concrete actions and test both sides where applicable.
+- [x] Observe all [234 numbered callbacks](docs/fabric-coverage.md#which-callbacks-fired)
+  on Linux. One client JVM reached 225 IDs in the integrated stage and
+  nine more over loopback. Direct invoker and lookup probes exercised
+  69 IDs, including 65 first observations. Explicit screen inputs produced
+  105 native entries across 21 IDs. These counts overlap.
 - [ ] Verify every event's behavior with real inputs and compare results
   with Java listeners. Exercise mutable data, replacement values, callback
   ordering, cancellation, exception paths, reload and thread affinity.

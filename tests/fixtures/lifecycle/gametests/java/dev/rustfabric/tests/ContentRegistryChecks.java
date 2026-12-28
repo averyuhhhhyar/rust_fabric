@@ -39,7 +39,26 @@ final class ContentRegistryChecks {
         if (!result) throw new AssertionError(message);
     }
 
+    private static void checkFamily() {
+        var stages = java.util.List.of("plate", "exposed_plate", "weathered_plate", "oxidized_plate");
+        for (int index = 0; index < stages.size(); index++) {
+            var name = stages.get(index);
+            var metal = block(name);
+            var waxed = block("waxed_" + name);
+            var next = index == 3 ? null : block(stages.get(index + 1));
+            var previous = index == 0 ? null : block(stages.get(index - 1));
+            check(WeatheringCopper.getNext(metal).orElse(null) == next
+                    && WeatheringCopper.getPrevious(metal).orElse(null) == previous
+                    && metal.defaultBlockState().isRandomlyTicking() == (next != null),
+                "Oxidation links and random ticking of " + name);
+            check(HoneycombItem.WAXABLES.get().get(metal) == waxed
+                    && HoneycombItem.WAX_OFF_BY_BLOCK.get().get(waxed) == metal
+                    && WeatheringCopper.getNext(waxed).isEmpty(), "Wax and scrape links of " + name);
+        }
+    }
+
     static void verify(GameTestHelper test) {
+        checkFamily();
         var button = BuiltInRegistries.SOUND_EVENT.getOptional(Identifier.parse("rustfabric_lifecycle:button")).orElseThrow();
         var relay = BuiltInRegistries.SOUND_EVENT.getOptional(Identifier.parse("rustfabric_lifecycle:relay")).orElseThrow();
         check(button.fixedRange().isEmpty() && button.getRange(2) == 32 && relay.getRange(2) == 8,
@@ -151,6 +170,20 @@ final class ContentRegistryChecks {
             check(LandPathTypeRegistry.getPathType(chime, level, bottom, false) == PathType.BLOCKED
                     && LandPathTypeRegistry.getPathType(chime, level, bottom.above(), false) == null,
                 "Second callback has its own slot and receives the position and world bounds");
+            level.setBlockAndUpdate(pos, block("oxidized_plate").defaultBlockState());
+            var plate = block("waxed_oxidized_plate");
+            check(Items.HONEYCOMB.useOn(context).consumesAction() && stack.isEmpty()
+                    && level.getBlockState(pos).is(plate), "Wax final stage in world");
+            var cold = level.getBlockState(pos);
+            check(LandPathTypeRegistry.getPathTypeProvider(plate) instanceof LandPathTypeRegistry.StaticPathTypeProvider
+                    && LandPathTypeRegistry.getPathType(cold, level, pos, false) == PathType.OPEN
+                    && LandPathTypeRegistry.getPathType(cold, level, pos, true) == null,
+                "Static provider delegates only the unlit neighbor");
+            level.setBlockAndUpdate(pos, cold.setValue(lit, true));
+            var warm = level.getBlockState(pos);
+            check(LandPathTypeRegistry.getPathType(warm, level, pos, false) == PathType.FIRE
+                    && LandPathTypeRegistry.getPathType(warm, level, pos, true) == PathType.FIRE_IN_NEIGHBOR,
+                "Static provider uses current light and neighbor flag");
         } finally {
             level.setBlockAndUpdate(pos, old);
         }

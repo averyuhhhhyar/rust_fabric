@@ -194,6 +194,7 @@ public final class RecipeTest {
         ingredients(test);
         generatedLoot(test);
         packOverlays(test);
+        BuiltinPackChecks.verify(test.getLevel().getServer());
         callbackData(test);
         test.succeed();
     }

@@ -14,6 +14,8 @@ use fabric::content::lookup::{BlockLookup, EntityLookup};
 use fabric::minecraft::Direction;
 use fabric::server::blocks::BlockPos;
 
+mod food;
+
 const POWER: &str = "rustfabric_lifecycle:power";
 const EXTERNAL: &str = "rustfabric_events_test:power";
 
@@ -518,6 +520,7 @@ pub(super) fn register() -> Result<(), RegistrationError> {
         .register(|| Item::new().spawn_egg(glider))?;
     MenuKey::parse(TRAY)?.register(SimpleMenu::new(2, "Rust tray"))?;
     ItemKey::parse("rustfabric_lifecycle:plain")?.register(|| Item::new().on_use(use_menu))?;
+    food::register()?;
     let gem = fabric::content::item!(
         "rustfabric_lifecycle:gem",
         texture = "minecraft:item/amethyst_shard",

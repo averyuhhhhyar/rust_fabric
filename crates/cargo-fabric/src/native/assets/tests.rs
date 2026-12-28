@@ -22,6 +22,36 @@ fn data_index_selects_exact_packaged_server_bytes_only() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn builtin_pack_index_is_sorted_selected_and_verified() -> Result<()> {
+    let first = record("builtin_pack", "amber:extra", &[("activation", "NORMAL")]);
+    let second = record(
+        "builtin_pack",
+        "amber:base",
+        &[("activation", "ALWAYS_ENABLED")],
+    );
+    let selected = |key: &str| key == "content.builtin_packs";
+    let mut assets = Assets::default();
+    assert!(assets.scan(&first, "amber", data_only).is_err());
+    assert!(assets.scan(&first, "other", selected).is_err());
+    assets.scan(&first, "amber", selected)?;
+    assets.scan(&second, "amber", selected)?;
+    assets.scan(&first, "amber", selected)?;
+    let mut files = BTreeMap::new();
+    for pack in ["base", "extra"] {
+        files.insert(
+            format!("resourcepacks/{pack}/data/amber/foo.txt"),
+            Cow::Owned(vec![1]),
+        );
+    }
+    assets.package(&mut files)?;
+    assert_eq!(&*files[PACK_INDEX], b"base ALWAYS_ENABLED\nextra NORMAL\n");
+    assets.verify(|name| Ok(files[name].to_vec()))?;
+    files.insert(PACK_INDEX.to_owned(), Cow::Owned(vec![]));
+    assert!(assets.verify(|name| Ok(files[name].to_vec())).is_err());
+    Ok(())
+}
+
 fn record(kind: &str, id: &str, fields: &[(&str, &str)]) -> Vec<u8> {
     let bytes = serde_json::to_vec(&(kind, id, fields)).unwrap();
     [PREFIX, BASE64_NOPAD.encode(&bytes).as_bytes(), b"]__"].concat()

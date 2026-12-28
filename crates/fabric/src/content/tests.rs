@@ -188,3 +188,67 @@ fn exact_byte_limit_is_accepted_without_truncation() {
     );
     assert_eq!(take().len(), 65536);
 }
+
+#[test]
+fn eating_settings_have_a_bounded_descriptor_and_do_not_take_a_callback_slot() {
+    use super::Food;
+    assert_eq!(
+        phase::initialize("mod", || {
+            phase::register(key("mod:a"), || Item::new().food(Food::new(0, 0.0))).unwrap();
+            phase::register(key("mod:b"), || {
+                Item::new()
+                    .food(Food::new(6, 0.5).always_edible().consume_ticks(300))
+                    .stacks_to(99)
+            })
+            .unwrap();
+            phase::register(key("mod:c"), Item::new).unwrap();
+            0
+        }),
+        0
+    );
+    assert_eq!(take(), b"RFI1\0\x05mod:a\x80\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x05mod:b\xe3\0\0\0\0\0\x06\x01\x3f\0\0\0\x01\x2c\0\x05mod:c\0\0\0\0\0\0");
+}
+
+#[test]
+fn invalid_food_never_consumes_the_key_or_budget() {
+    use super::Food;
+    assert_eq!(
+        phase::initialize("mod", || {
+            let k = key("mod:a");
+            let food = Food::new(4, 0.3);
+            for value in [f32::INFINITY, f32::NEG_INFINITY, f32::NAN, -0.1, f32::MAX] {
+                assert_eq!(
+                    phase::register(k, || Item::new().food(Food::new(4, value))),
+                    Err(Error::InvalidSaturation)
+                );
+            }
+            assert_eq!(
+                phase::register(k, || Item::new().food(food.consume_ticks(0))),
+                Err(Error::InvalidEatingDuration)
+            );
+            for item in [
+                Item::new().durability(2),
+                Item::new().on_use(|_, _, _| Ok(crate::minecraft::InteractionResult::Pass)),
+                Item {
+                    block_item: true,
+                    ..Item::new()
+                },
+                Item::new().spawn_egg(super::mob::MobKey::parse("mod:mob").unwrap()),
+            ] {
+                assert_eq!(
+                    phase::register(k, || item.food(food)),
+                    Err(Error::IncompatibleFood)
+                );
+            }
+            let last = format!("mod:{}", "x".repeat(65536 - 4 - 8 - 4));
+            assert_eq!(
+                phase::register(key(&last), || Item::new().food(food)),
+                Err(Error::DescriptorFull)
+            );
+            phase::register(key(&last), Item::new).unwrap();
+            0
+        }),
+        0
+    );
+    assert_eq!(take().len(), 65536);
+}

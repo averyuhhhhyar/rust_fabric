@@ -1,5 +1,7 @@
 //! Selected data files and biome registrations for lifecycle verification.
-use fabric::content::{advancement, block_tag, item_tag, loot_table, pack_overlays, recipe};
+use fabric::content::{
+    advancement, block_tag, builtin_pack, item_tag, loot_table, pack_overlays, recipe,
+};
 
 #[path = "data_callbacks.rs"]
 mod callbacks;
@@ -157,6 +159,11 @@ pub fn pack() {
         );
     }
 
+    builtin_pack!("rustfabric_lifecycle:starter", DefaultEnabled);
+    builtin_pack!("rustfabric_lifecycle:optional", Optional);
+    builtin_pack!("rustfabric_lifecycle:required", AlwaysEnabled);
+    builtin_pack!("rustfabric_lifecycle:visual_extra", Optional);
+    builtin_pack!("rustfabric_lifecycle:visual_starter", DefaultEnabled);
     pack_overlays!(
         "rustfabric_lifecycle",
         "rf_active" => All(AllMods("rustfabric_lifecycle"), NoMods("rustfabric_missing_dependency")),
@@ -293,6 +300,7 @@ pub fn pack() {
         },
     );
     if false {
+        builtin_pack!("rustfabric_lifecycle:unreachable", Optional);
         loot_table!(
             "rustfabric_lifecycle:unreachable",
             context = Empty,

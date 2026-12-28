@@ -22,6 +22,9 @@ use std::{
     collections::{BTreeMap, BTreeSet},
 };
 
+mod copper;
+pub use copper::CopperStages;
+
 /// The vanilla weathering age used when counting nearby copper blocks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -231,6 +234,7 @@ struct Rules {
     paths: Vec<Classifier>,
     fires: BTreeSet<(Box<str>, u8, Box<str>)>,
     gifts: BTreeSet<Box<str>>,
+    families: BTreeSet<Box<str>>,
     links: [Links; SOUND as usize + 1],
 }
 
@@ -326,7 +330,11 @@ fn record(
         if !owned(key) {
             return Err(ForeignNamespace);
         }
-        let index = if op == DYNAMIC { PATH } else { op } as usize;
+        let index = if matches!(op, DYNAMIC | STATIC) {
+            PATH
+        } else {
+            op
+        } as usize;
         if r.links[index].entries.contains_key(key) {
             return Err(Duplicate);
         }
@@ -334,6 +342,10 @@ fn record(
         if !dest.is_empty() {
             if !owned(dest) {
                 return Err(ForeignNamespace);
+            }
+            // A complete copper family owns both endpoints in both tables.
+            if r.families.contains(key) || r.families.contains(dest) {
+                return Err(Duplicate);
             }
             if r.links[index].incoming.contains(dest) {
                 return Err(Duplicate);
@@ -387,6 +399,98 @@ macro_rules! select {
             return std::hint::black_box(Err(RegistrationError::OutsideInitializer));
         }
     };
+}
+
+/// All inputs to a state-only path rule. An absent LIT property differs
+/// from an explicitly unlit block. Neighbor classification is independent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StaticPathQuery {
+    pub light_emission: u8,
+    pub lit: Option<bool>,
+    pub neighbor: bool,
+}
+
+const STATIC: u8 = 14;
+
+fn state_paths(classify: impl Fn(StaticPathQuery) -> Option<LandPath>) -> [u8; 96] {
+    std::array::from_fn(|index| {
+        let query = StaticPathQuery {
+            light_emission: (index & 15) as u8,
+            neighbor: index & 16 != 0,
+            lit: match index >> 5 {
+                0 => None,
+                1 => Some(false),
+                _ => Some(true),
+            },
+        };
+        classify(query).map_or(0, |path| path as u8)
+    })
+}
+
+impl BlockKey<'_> {
+    /// Register Fabric's state-only provider. During initialization the
+    /// classifier runs once for each of 96 possible inputs, even combinations
+    /// this block never takes. No Rust callback runs during pathfinding.
+    /// Return None to delegate a state to the game. Use [Self::dynamic_land_path]
+    /// for position or world bounds, or [Self::land_path] for constant paths.
+    pub fn static_land_path(
+        self,
+        classify: impl Fn(StaticPathQuery) -> Option<LandPath>,
+    ) -> Result<Self, RegistrationError> {
+        select!(CONTENT_STATIC_PATH, "static_path");
+        // Never hold a registration borrow while evaluating author code.
+        RULES.with_borrow(|rules| {
+            let rules = rules
+                .as_ref()
+                .ok_or(RegistrationError::OutsideInitializer)?;
+            if self.as_str().split_once(':').map(|(ns, _)| ns) != Some(rules.owner) {
+                return Err(RegistrationError::ForeignNamespace);
+            }
+            if rules.links[PATH as usize]
+                .entries
+                .contains_key(self.as_str())
+            {
+                return Err(RegistrationError::Duplicate);
+            }
+            Ok(())
+        })?;
+        let decisions = state_paths(classify);
+        record(self.as_str(), STATIC, &decisions, None)?;
+        Ok(self)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn static_provider_uses_all_states_and_shares_the_path_slot() {
+    use RegistrationError::Duplicate;
+    let visited = std::cell::Cell::new(0);
+    let paths = state_paths(|state| {
+        visited.set(visited.get() + 1);
+        match state.lit {
+            None => None,
+            Some(false) => Some(LandPath::Open),
+            Some(true) if state.light_emission == 15 && state.neighbor => {
+                Some(LandPath::FireInNeighbor)
+            }
+            Some(true) => Some(LandPath::Fire),
+        }
+    });
+    assert_eq!(visited.get(), 96);
+    assert_eq!(&paths[..32], &[0; 32]);
+    assert_eq!(&paths[32..64], &[2; 32]);
+    assert_eq!(&paths[64..95], &[15; 31]);
+    assert_eq!(paths[95], 14);
+    assert_eq!(
+        initialize("a", || {
+            record("a:t", STATIC, &paths, None).unwrap();
+            for op in [STATIC, PATH, DYNAMIC] {
+                assert_eq!(record("a:t", op, &[], None), Err(Duplicate));
+            }
+            -2
+        }),
+        -2
+    );
 }
 
 impl BlockKey<'_> {

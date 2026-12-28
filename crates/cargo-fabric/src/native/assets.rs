@@ -11,6 +11,7 @@ use std::{
     fmt,
 };
 
+pub(crate) const PACK_INDEX: &str = "META-INF/rustfabric/packs.txt";
 pub(crate) const MAX_FILE: usize = 8 * 1024 * 1024;
 const PREFIX: &[u8] = b"__rustfabric_asset_v1[";
 type Record = (String, String, Vec<(String, String)>);
@@ -18,6 +19,7 @@ type Messages = BTreeMap<String, String>;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Assets {
+    builtin_packs: BTreeMap<String, String>,
     overlay_dirs: BTreeSet<String>,
     generated: BTreeMap<String, Vec<u8>>,
     languages: BTreeMap<String, Messages>,
@@ -32,6 +34,7 @@ impl Assets {
         owner: &str,
         selected: impl Fn(&str) -> bool,
     ) -> Result<()> {
+        let packs = self.builtin_packs.len();
         while let Some(i) = section.iter().position(|&b| b == b'_') {
             let Some(bytes) = section[i..].strip_prefix(PREFIX) else {
                 section = &section[i + 1..];
@@ -52,6 +55,7 @@ impl Assets {
                 serde_json::from_slice(&data).context("invalid content asset fields")?;
             ensure!(
                 match record.0.as_str() {
+                    "builtin_pack" => selected("content.builtin_packs"),
                     "item" => selected("content.items"),
                     "entity" => selected("content.mobs"),
                     "block" => selected("content.blocks"),
@@ -64,6 +68,15 @@ impl Assets {
                 record.0
             );
             self.declare(owner, record, selected("content.block_item"))?;
+        }
+        if packs != self.builtin_packs.len() {
+            use std::fmt::Write;
+            let mut index = String::new();
+            for (name, activation) in &self.builtin_packs {
+                writeln!(index, "{name} {activation}")?;
+            }
+            self.generated
+                .insert(PACK_INDEX.to_owned(), index.into_bytes());
         }
         Ok(())
     }
@@ -83,6 +96,7 @@ impl Assets {
         if matches!(
             kind.as_str(),
             "recipe"
+                | "builtin_pack"
                 | "pack_overlays"
                 | "loot_table"
                 | "item_tag"
@@ -247,6 +261,7 @@ impl Assets {
             );
             files.insert(path.clone(), Cow::Owned(data));
         }
+        self.check_builtin_packs(files.keys().map(String::as_str))?;
         self.check_overlays(files.keys().map(String::as_str))
     }
 

@@ -350,6 +350,9 @@ pub mod __private {
     pub use crate::server::play::dispatch as dispatch_play;
     pub use fabric_bindings::if_client_keys;
     pub use fabric_bindings::if_content_attachment_observe;
+    // In a partially selected build data literals may already be live before
+    // the pack loader is selected. Emit the pack record only with its helper.
+    pub use fabric_bindings::CONTENT_BUILTIN_PACKS;
     pub use fabric_bindings::if_content_creative_tabs;
     pub use fabric_bindings::if_content_custom_fluids;
     pub use fabric_bindings::if_content_dynamic_path;

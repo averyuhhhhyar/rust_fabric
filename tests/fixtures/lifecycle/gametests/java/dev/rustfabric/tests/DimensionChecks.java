@@ -23,6 +23,7 @@ final class DimensionChecks {
     }
 
     static ServerLevel checked(MinecraftServer server) {
+        BuiltinPackChecks.verify(server);
         if (!server.isSameThread()) throw new AssertionError("Dimension test requires the server thread");
         var level = server.getLevel(QUARRY);
         if (level == null || level == server.overworld() || !level.dimension().equals(QUARRY)

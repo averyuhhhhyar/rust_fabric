@@ -707,6 +707,7 @@ mod tests {
                 true,
             ),
             (Mode::Selected, vec!["content.items"], true),
+            (Mode::Selected, vec!["content.food"], true),
             (Mode::Selected, vec!["content.item_use"], true),
             (Mode::Selected, vec!["content.creative"], true),
             (Mode::Selected, vec!["content.weathering"], false),
@@ -716,6 +717,8 @@ mod tests {
             (Mode::Selected, vec!["content.sound"], false),
             (Mode::Selected, vec!["content.fire_tag"], false),
             (Mode::Selected, vec!["content.fire_odds"], false),
+            (Mode::Selected, vec!["content.static_path"], false),
+            (Mode::Selected, vec!["content.copper_collection"], false),
             (Mode::Selected, vec!["content.dynamic_path"], false),
             (Mode::Selected, vec!["content.land_path"], false),
             (Mode::Selected, vec!["content.oxidation"], false),
@@ -993,7 +996,18 @@ mod tests {
                     ("content.flame_tag", "table.add(group, ignite, burn)"),
                     ("content.fire_odds", ".add(block, ignite, burn)"),
                     ("content.fire_tag", ".add(tag, ignite, burn)"),
-                    ("content.land_path", "LandPathTypeRegistry.register("),
+                    (
+                        "content.land_path",
+                        "LandPathTypeRegistry.register(block, here, nearby)",
+                    ),
+                    (
+                        "content.static_path",
+                        "LandPathTypeRegistry.register(block, (state, neighbor)",
+                    ),
+                    (
+                        "content.copper_collection",
+                        "OxidizableBlocksRegistry.registerWeatheringCopperBlocks(",
+                    ),
                     (
                         "content.dynamic_path",
                         "LandPathTypeRegistry.registerDynamic(",
@@ -1272,6 +1286,10 @@ mod tests {
                     plan.includes("content.block_item")
                 );
                 assert!(source.contains("ContentApi.items("));
+                assert_eq!(
+                    source.contains("FoodProperties.Builder"),
+                    plan.includes("content.food")
+                );
                 assert_eq!(
                     source.contains("SpawnEggItem"),
                     plan.includes("content.spawn_egg")
