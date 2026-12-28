@@ -10,7 +10,7 @@ mod spline;
 use super::{
     Arguments, Call,
     arguments::double,
-    feedback::{PURPLE, span},
+    feedback::{PRIMARY, span},
 };
 use crate::{
     Result, edit_session,
@@ -342,8 +342,8 @@ pub(super) fn line(call: &mut Call, args: &mut Arguments) -> Result<()> {
         Ok(())
     })?;
     call.source.reply_styled(&[
-        span(&count.to_string(), PURPLE),
-        span(" blocks have been changed.", PURPLE),
+        span(&count.to_string(), PRIMARY),
+        span(" blocks have been changed.", PRIMARY),
     ])?;
     Ok(())
 }

@@ -4,7 +4,7 @@
 //! Java reference, and refresh only the samples when the diameter changes.
 use super::{Arguments, Call, Error, Mask, Point, Result, Shape, double, span};
 use crate::{
-    command::feedback::RED, edit_session, function::Noise, regions::CuboidRegion,
+    command::feedback::ERROR, edit_session, function::Noise, regions::CuboidRegion,
     util::io::file::more_paths::valid_relative_name,
 };
 use cap_std::{ambient_authority, fs::Dir};
@@ -135,9 +135,9 @@ impl Heightmap {
             .and_then(|dir| open(&dir, name));
         let Some(file) = file else {
             call.source.reply_styled(&[
-                span("Unknown heightmap brush: ", RED),
-                span(name, RED),
-                span(".", RED),
+                span("Unknown heightmap brush: ", ERROR),
+                span(name, ERROR),
+                span(".", ERROR),
             ])?;
             return Ok(None);
         };

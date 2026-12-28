@@ -282,7 +282,7 @@ const SCHEMATIC: &[Spec] = &[
     ),
 ];
 
-const WORLD_EDIT: &[Spec] = &[
+const RUST_EDIT: &[Spec] = &[
     command!(
         ["help"],
         "help",
@@ -376,10 +376,10 @@ pub(super) const COMMANDS: &[Spec] = &[
         super::snapshot::restore
     ),
     group!(
-        ["worldedit", "we"],
+        ["rustedit", "re", "worldedit", "we"],
         "",
         "<help|version|trace|reload|cui|tz|report>",
-        WORLD_EDIT
+        RUST_EDIT
     ),
     group!(
         ["snapshot", "snap"],
@@ -444,18 +444,11 @@ pub(super) const COMMANDS: &[Spec] = &[
         super::chunks::list
     ),
     command!(
-        ["/reorder"],
-        "reorder",
-        "[reorderMode]",
-        super::performance::reorder
-    ),
-    command!(
         ["/drawsel"],
         "drawsel",
         "[drawSelection]",
         super::draw::toggle
     ),
-    command!(["/fast"], "fast", "[fastMode]", super::performance::fast),
     command!(
         ["/perf"],
         "perf",
@@ -470,33 +463,6 @@ pub(super) const COMMANDS: &[Spec] = &[
         "<floodfill|none|info|navwand|farwand|selwand|cycler|repl|stacker|tree|lrbuild|deltree>",
         TOOLS
     ),
-    command!(
-        ["flood"],
-        "tool.flood-fill",
-        "<pattern> <range>",
-        tool::bind
-    ),
-    command!(
-        ["floodfill"],
-        "tool.flood-fill",
-        "<pattern> <range>",
-        tool::bind
-    ),
-    command!(["repl"], "tool.replacer", "<pattern>", tool::bind),
-    command!(["farwand"], "tool.farwand", "", tool::bind),
-    command!(["cycler"], "tool.data-cycler", "", tool::bind),
-    command!(
-        ["lrbuild", "/lrbuild"],
-        "tool.lrbuild",
-        "<primary> <secondary>",
-        tool::bind
-    ),
-    command!(["tree"], "tool.tree", "[type]", tool::bind),
-    command!(["deltree"], "tool.deltree", "", tool::bind),
-    command!(["info"], "tool.info", "", tool::bind),
-    command!(["none"], "", "", tool::bind),
-    command!(["selwand", "/selwand"], "setwand", "", tool::bind),
-    command!(["navwand", "/navwand"], "setwand", "", tool::bind),
     command!(["/hpos1"], "selection.hpos", "", navigation::hpos),
     command!(["/hpos2"], "selection.hpos", "", navigation::hpos),
     command!(
@@ -1020,5 +986,62 @@ mod tests {
                 assert_eq!(identifier(&dotted).as_deref(), Some(node));
             }
         }
+    }
+
+    #[test]
+    fn deprecated_roots_and_aliases_are_not_registered() {
+        use super::super::lookup;
+        for name in [
+            "/fast",
+            "/reorder",
+            "none",
+            "selwand",
+            "/selwand",
+            "navwand",
+            "/navwand",
+            "info",
+            "tree",
+            "repl",
+            "cycler",
+            "floodfill",
+            "flood",
+            "deltree",
+            "farwand",
+            "lrbuild",
+            "/lrbuild",
+        ] {
+            assert!(lookup(name).is_none(), "{name}");
+        }
+        let Handler::Group(children) = lookup("tool").unwrap().handler else {
+            panic!()
+        };
+        for name in [
+            "none",
+            "unbind",
+            "selwand",
+            "navwand",
+            "info",
+            "tree",
+            "repl",
+            "cycler",
+            "floodfill",
+            "flood",
+            "deltree",
+            "farwand",
+            "lrbuild",
+            "stacker",
+        ] {
+            assert!(
+                children.iter().any(|entry| entry.literals.contains(&name)),
+                "{name}"
+            );
+        }
+        assert!(lookup("/perf").is_some());
+        for name in ["rustedit", "re", "worldedit", "we"] {
+            let root = lookup(name).unwrap();
+            assert_eq!(root.literals[0], "rustedit");
+            assert!(matches!(root.handler, Handler::Group(_)));
+        }
+        assert_eq!(lookup("/re").unwrap().literals[0], "/replace");
     }
 }

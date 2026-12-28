@@ -21,29 +21,6 @@ pub(crate) enum Reorder {
     None,
 }
 
-impl Reorder {
-    pub const NAMES: &'static [&'static str] = &["multi", "fast", "none"];
-    pub fn parse(input: &str) -> Result<Self> {
-        match crate::internal::command::literal_key(input).as_ref() {
-            "multi" => Ok(Self::Multi),
-            "fast" => Ok(Self::Fast),
-            "none" => Ok(Self::None),
-            _ => Err(Error::invalid(
-                "[reorderMode]",
-                format!("Not a valid argument: {input}"),
-                crate::Expected::Choices(Self::NAMES),
-            )),
-        }
-    }
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Multi => "multi",
-            Self::Fast => "fast",
-            Self::None => "none",
-        }
-    }
-}
-
 mod placement;
 use placement::Priority;
 
@@ -187,7 +164,7 @@ const MAX_TAG_BYTES: usize = 64 * 1024 * 1024;
 pub(crate) fn check_size(rows: usize, encoded_tags: usize) -> Result<()> {
     if rows > MAX_REQUESTS || encoded_tags > MAX_TAG_BYTES {
         return Err(Error::message(
-            "Multi-stage buffer exceeded 2097152 requests or 64 MiB of tags. Use //reorder fast.",
+            "Multi-stage buffer exceeded 2097152 requests or 64 MiB of tags.",
         ));
     }
     Ok(())
@@ -667,7 +644,5 @@ mod tests {
         for bad in [&[][..], &[-1], &[5], &[2, 2]] {
             assert!(select(&writes, bad).is_err());
         }
-        assert_eq!(Reorder::parse("FAST").unwrap(), Reorder::Fast);
-        assert!(Reorder::parse("multi_stage").is_err());
     }
 }

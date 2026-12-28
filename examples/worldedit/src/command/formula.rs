@@ -8,7 +8,7 @@ pub(super) use deform::{Deformation, deform};
 
 use super::{
     Arguments, Call, biomes, calculate,
-    feedback::{PURPLE, span},
+    feedback::{PRIMARY, span},
     navigation,
 };
 use crate::{
@@ -361,6 +361,6 @@ pub(super) fn generate(call: &mut Call, args: &mut Arguments) -> Result<()> {
         }
     };
     call.source
-        .reply_styled(&[span(&affected.to_string(), PURPLE), span(suffix, PURPLE)])?;
+        .reply_styled(&[span(&affected.to_string(), PRIMARY), span(suffix, PRIMARY)])?;
     Ok(())
 }

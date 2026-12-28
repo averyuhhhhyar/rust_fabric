@@ -4,7 +4,7 @@
 //! names of the requested page. Registry order can differ from key order.
 use super::{
     Arguments, Call,
-    feedback::{PURPLE, rich},
+    feedback::{PRIMARY, rich},
     pagination::Page,
 };
 use crate::{Error, Result, internal::command::escape};
@@ -93,8 +93,8 @@ pub(super) fn search_item(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let labels = ids.iter().map(|id| format!(" ({id})")).collect::<Vec<_>>();
     let rows = names.into_iter().zip(&labels).map(|(key, label)| {
         [
-            RichSpan::translatable(key).color(PURPLE),
-            rich(label, PURPLE),
+            RichSpan::translatable(key).color(PRIMARY),
+            rich(label, PRIMARY),
         ]
     });
     page.reply(

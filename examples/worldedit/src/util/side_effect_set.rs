@@ -117,6 +117,7 @@ impl SideEffectSet {
         }
     }
 
+    #[cfg(test)]
     pub const fn does_apply_any(self) -> bool {
         self.0 != 0
     }

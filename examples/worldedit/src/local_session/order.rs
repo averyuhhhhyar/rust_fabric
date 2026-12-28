@@ -23,7 +23,7 @@ pub(super) struct Policy {
     mask: mask::Scope,
     pub(super) clipboard: clipboard::Scope,
     effects: Cell<SideEffectSet>,
-    pending_effects: Cell<Option<EffectOrigin>>,
+    pending_effects: Cell<bool>,
     blocks: Cell<Option<i32>>,
     timeout: Cell<Option<i32>>,
     tracing: Cell<bool>,
@@ -103,20 +103,6 @@ impl Entry {
     }
 }
 
-// The caller already has exclusive access to this session. Keep the current
-// command snapshot and the policy for subsequent edits in sync before replying.
-pub(crate) fn set_command_order(
-    key: &str,
-    state: &mut super::LocalSession,
-    mode: Reorder,
-) -> crate::Result<()> {
-    SESSIONS
-        .with_borrow(|all| all.get(key).map(|entry| entry.policy.mode.set(mode)))
-        .ok_or_else(|| crate::Error::message("The edit session has closed."))?;
-    state.reorder = mode;
-    Ok(())
-}
-
 // One-based EditSession.ReorderMode ordinals. Zero reads without allocation.
 // Retirement during a callback takes effect at the next actor acquisition.
 #[fabric::java_export(class = "dev.rustfabric.worldedit.SessionPolicy", abi = "panama")]
@@ -137,7 +123,7 @@ fn reorder(identity: &[u8], action: i32) -> i32 {
                 entry.policy.mask.retire();
                 entry.policy.clipboard.retire();
                 entry.policy.effects.set(SideEffectSet::defaults());
-                entry.policy.pending_effects.set(None);
+                entry.policy.pending_effects.set(false);
                 entry.policy.blocks.set(None);
                 entry.policy.timeout.set(None);
                 entry.policy.tracing.set(false);
@@ -163,23 +149,16 @@ fn reorder(identity: &[u8], action: i32) -> i32 {
 // CommandSession is the sole JVM owner of the immutable view. Deliver
 // replacement once even when two different objects carry the same bits.
 // The low 16 bits still hold only side-effect settings.
-#[derive(Clone, Copy)]
-pub(crate) enum EffectOrigin {
-    Preset = 1 << 16,
-    Derived = 2 << 16,
-}
-
 pub(crate) fn set_command_effects(
     key: &str,
     state: &mut super::LocalSession,
     effects: SideEffectSet,
-    origin: EffectOrigin,
 ) -> crate::Result<()> {
     SESSIONS
         .with_borrow(|all| {
             all.get(key).map(|entry| {
                 entry.policy.effects.set(effects);
-                entry.policy.pending_effects.set(Some(origin));
+                entry.policy.pending_effects.set(true);
             })
         })
         .ok_or_else(|| crate::Error::message("The edit session has closed."))?;
@@ -202,12 +181,10 @@ fn effects(identity: &[u8], bits: i32) -> i32 {
             let Some(entry) = all.get(key) else {
                 return i32::from(SideEffectSet::defaults().bits());
             };
-            let origin = entry
-                .policy
-                .pending_effects
-                .take()
-                .map_or(0, |source| source as i32);
-            i32::from(entry.policy.effects.get().bits()) | origin
+            // Bit 17 requests a new derived JVM view, even when the
+            // command selected the current bits again.
+            i32::from(entry.policy.effects.get().bits())
+                | (i32::from(entry.policy.pending_effects.take()) << 17)
         });
     }
     let Some(set) = u16::try_from(bits).ok().and_then(SideEffectSet::from_bits) else {
@@ -215,7 +192,7 @@ fn effects(identity: &[u8], bits: i32) -> i32 {
     };
     write(key, bits, |policy| {
         policy.effects.set(set);
-        policy.pending_effects.set(None);
+        policy.pending_effects.set(false);
     })
 }
 
@@ -552,11 +529,11 @@ mod tests {
         assert_eq!(session.effects, custom);
         assert_eq!(effects(b"a", 0), -2);
         assert_eq!(effects(b"a", -1), bits);
-        set_command_effects("a", session, SideEffectSet::none(), EffectOrigin::Derived).unwrap();
+        set_command_effects("a", session, SideEffectSet::none()).unwrap();
         assert_eq!(effects(b"a", -1), 0x25000);
         assert_eq!(effects(b"a", -1), 0x5000);
-        set_command_effects("a", session, SideEffectSet::none(), EffectOrigin::Preset).unwrap();
-        assert_eq!(effects(b"a", -1), 0x15000);
+        set_command_effects("a", session, SideEffectSet::none()).unwrap();
+        assert_eq!(effects(b"a", -1), 0x25000);
         assert_eq!(effects(b"a", -1), 0x5000);
         assert_eq!(effects(b"b", -1), defaults);
         let second = actor.in_world("two".into()).0;
@@ -652,7 +629,9 @@ mod tests {
             let mut actor = owner.borrow_mut();
             let first = actor.in_world("one".into()).0;
             assert_eq!(first.reorder, Reorder::Multi);
-            set_command_order("a", first, Reorder::None).unwrap();
+            drop(actor);
+            assert_eq!(reorder(b"a", 3), 3);
+            let mut actor = owner.borrow_mut();
             assert_eq!(reorder(b"a", 0), 3);
             assert_eq!(reorder(b"a", 1), -2);
             assert_eq!(reorder(b"b", 0), 2);

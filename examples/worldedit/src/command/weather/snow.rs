@@ -3,7 +3,7 @@
 //! SnowSimulator uses LayerVisitor to stop at the first solid block or
 //! water. Only new snow in an air cell requires a live placement check.
 use super::{
-    Arguments, Call, CuboidRegion, PURPLE, Point, Result, StateId, area, edit_session, span,
+    Arguments, Call, CuboidRegion, PRIMARY, Point, Result, StateId, area, edit_session, span,
     split_state,
 };
 use crate::{command::layers, edit_session::EditSession, history::BATCH};
@@ -135,8 +135,8 @@ pub(in crate::command) fn run(call: &mut Call, args: &mut Arguments) -> Result<(
         in_radius(origin, point, radius)
     })?;
     call.source.reply_styled(&[
-        span(&count.to_string(), PURPLE),
-        span(" surfaces have been covered.", PURPLE),
+        span(&count.to_string(), PRIMARY),
+        span(" surfaces have been covered.", PRIMARY),
     ])?;
     Ok(())
 }

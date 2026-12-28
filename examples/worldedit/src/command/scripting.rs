@@ -4,7 +4,7 @@
 //! scripts. Check metadata only, after both permission checks.
 use super::{
     Arguments, Call, Error, Result,
-    feedback::{RED, span},
+    feedback::{ERROR, span},
     tool,
 };
 use crate::{
@@ -99,8 +99,8 @@ pub(super) fn lookup(call: &mut Call, args: &mut Arguments) -> Result<()> {
         Err(e) if e.kind() == ErrorKind::NotFound => {
             let path = root.join("worldedit").join(relative).join(filename);
             call.source.reply_styled(&[
-                span("Script does not exist: ", RED),
-                span(&path.to_string_lossy(), RED),
+                span("Script does not exist: ", ERROR),
+                span(&path.to_string_lossy(), ERROR),
             ])?;
             Ok(())
         }

@@ -3,7 +3,7 @@
 //! Apply and paint operate on World.useItem directly, outside EditSession.
 //! Each use can change the next target, so hand ordered batches to the game.
 use super::{Arguments, Call, Error, Geometry, Hand, Mode, Point, Region, Result, rich};
-use crate::command::{arguments::direction, feedback::RED};
+use crate::command::{arguments::direction, feedback::WARNING};
 use crate::extent::schematic::snbt::syntax::first_tag;
 use fabric::{
     java::{JObject, Java},
@@ -82,7 +82,7 @@ impl UseItem {
         let direction = direction::parse(raw, Some(call.pos), true)?;
         args.finish()?;
         call.source.reply_rich(&[
-        rich("WARNING: ",RED).bold(),
+        rich("WARNING: ", WARNING).bold(),
         RichSpan::new("This brush simulates item usages. Its effects may not work on all platforms, may not be undo-able, and may cause strange interactions with other mods/plugins. Use at your own risk."),
     ])?;
         Ok(Self {

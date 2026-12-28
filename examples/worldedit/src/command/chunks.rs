@@ -6,7 +6,7 @@ mod intent;
 use super::{
     Arguments, Call,
     arguments::integer,
-    feedback::{PURPLE, rich, span},
+    feedback::{PRIMARY, rich, span},
     pagination::Page,
     region::order,
     tool,
@@ -73,16 +73,16 @@ pub(super) fn info(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let p = Point::floor(call.pos);
     let (x, z) = (p.x >> 4, p.z >> 4);
     call.source.reply_styled(&[
-        span("Chunk: ", PURPLE),
-        span(&x.to_string(), PURPLE),
-        span(", ", PURPLE),
-        span(&z.to_string(), PURPLE),
+        span("Chunk: ", PRIMARY),
+        span(&x.to_string(), PRIMARY),
+        span(", ", PRIMARY),
+        span(&z.to_string(), PRIMARY),
     ])?;
     call.source
-        .reply_styled(&[span("Old format: ", PURPLE), span(&legacy(x, z), PURPLE)])?;
+        .reply_styled(&[span("Old format: ", PRIMARY), span(&legacy(x, z), PRIMARY)])?;
     call.source.reply_styled(&[
-        span("McRegion: region/", PURPLE),
-        span(&format!("r.{}.{}.mca", x >> 5, z >> 5), PURPLE),
+        span("McRegion: region/", PRIMARY),
+        span(&format!("r.{}.{}.mca", x >> 5, z >> 5), PRIMARY),
     ])?;
     Ok(())
 }
@@ -134,7 +134,7 @@ pub(super) fn list(call: &mut Call, args: &mut Arguments) -> Result<()> {
         call,
         "Selected Chunks",
         "/listchunks -p %page%",
-        rows.iter().map(|row| [rich(row, PURPLE)]),
+        rows.iter().map(|row| [rich(row, PRIMARY)]),
     )
 }
 

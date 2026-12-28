@@ -3,7 +3,7 @@
 //! QueryTool. Keep the clipboard payload identical to the displayed full block.
 use super::{Call, Point, Result};
 use crate::{
-    command::feedback::{GRAY, YELLOW, rich},
+    command::feedback::{GRAY, SOFT, rich},
     function::split_state,
     world::registry::legacy_from_block,
 };
@@ -57,8 +57,8 @@ pub(super) fn query(call: &mut Call, at: Point) -> Result<bool> {
     let internal = format!(" ({}) ", state.raw());
     let light = format!(" ({}/{})", levels >> 4, levels & 15);
     let mut parts = vec![
-        rich(&position, 0x5555ff),
-        RichSpan::translatable(&translation).color(YELLOW),
+        rich(&position, SOFT),
+        RichSpan::translatable(&translation).color(SOFT),
         rich(&full, GRAY)
             .click(Click::Copy(&name))
             .hover("Block state (click to copy)", None),

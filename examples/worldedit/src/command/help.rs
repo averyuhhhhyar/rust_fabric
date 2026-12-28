@@ -6,7 +6,7 @@ mod entries;
 
 use super::{
     Arguments, Call, Handler, Spec, catalog,
-    feedback::{GOLD, GRAY, RED, rich, span, usage_parts},
+    feedback::{ACCENT, ERROR, GRAY, rich, span, usage_parts},
     lookup,
     pagination::Page,
 };
@@ -30,16 +30,14 @@ fn entry(path: &str) -> Option<&'static Entry> {
     Some(&entries::ENTRIES[index])
 }
 
-// These two global tool routes retain distinct literals so each
-// deprecation warning recommends the spelling the player entered.
-// In the Piston help tree they share one canonical command.
-fn canonical(name: &str) -> &str {
-    if name == "flood" { "floodfill" } else { name }
-}
-
+// Keep the original literal-first precedence (for example size vs /size).
+// Only the new /re settings alias conflicts with a pre-existing shorthand.
 fn detect(input: &str) -> Option<&'static Spec> {
-    lookup(canonical(input)).or_else(|| match input.strip_prefix('/') {
-        Some(less) => lookup(canonical(less)),
+    if input == "/re" {
+        return lookup("re");
+    }
+    lookup(input).or_else(|| match input.strip_prefix('/') {
+        Some(less) => lookup(less),
         None => lookup(&format!("/{input}")),
     })
 }
@@ -143,7 +141,7 @@ fn list(
 ) -> Result<()> {
     let mut visible = Vec::new();
     for command in commands {
-        if canonical(command.name()) == command.name() && command.permitted(call)? {
+        if command.permitted(call)? {
             visible.push(command.name());
         }
     }
@@ -151,7 +149,7 @@ fn list(
     let window = Page::help(page, visible.len(), call.is_player)?;
     let mut navigation = format!("{root} -s -p %page%");
     let title = if parent.is_empty() {
-        String::from("Help")
+        String::from("RustEdit Help")
     } else {
         navigation.push_str(&format!(" /{parent}"));
         format!("Subcommands: /{parent}")
@@ -173,7 +171,7 @@ fn list(
                 rich("? ", GRAY)
                     .click(Click::Run(help))
                     .hover("Additional Help", None),
-                rich(if parent.is_empty() { invocation } else { name }, GOLD)
+                rich(if parent.is_empty() { invocation } else { name }, ACCENT)
                     .click(Click::Suggest(invocation))
                     .hover("Click to select", None),
                 RichSpan::new(": "),
@@ -188,7 +186,7 @@ fn syntax(out: &mut Vec<RichSpan<'static>>, usage: &'static str) {
     usage_parts(usage, &mut words);
     for word in words {
         let color = match word.color {
-            Some(RED) | None => GRAY,
+            Some(ERROR) | None => GRAY,
             Some(c) => c,
         };
         out.push(rich(word.text, color));
@@ -202,7 +200,7 @@ fn body(command: Topic, key: &str) -> Vec<RichSpan<'static>> {
     let mut out = vec![
         rich(doc.summary, GRAY),
         rich("\nUsage: ", GRAY),
-        rich("/", GOLD),
+        rich("/", ACCENT),
     ];
     for (i, part) in command.usage(doc.path).enumerate() {
         if i > 0 {
@@ -223,7 +221,7 @@ fn body(command: Topic, key: &str) -> Vec<RichSpan<'static>> {
                 header = false;
             }
             if flags {
-                out.push(rich(label, GOLD));
+                out.push(rich(label, ACCENT));
             } else {
                 out.push(rich("  ", GRAY));
                 syntax(&mut out, label);
@@ -240,24 +238,7 @@ fn body(command: Topic, key: &str) -> Vec<RichSpan<'static>> {
     }
     if !doc.footer.is_empty() {
         out.push(rich("\n", GRAY));
-        const MARKER: &str = "This command is deprecated.";
-        if let Some(rest) = doc.footer.strip_prefix(MARKER)
-            && let Some((reason, suggestion)) = rest.split_once("\nPlease use ")
-            && let Some(replacement) = suggestion.strip_suffix(" instead.")
-        {
-            out.extend([
-                rich(MARKER, GRAY),
-                rich(reason, GRAY),
-                rich("\n", GRAY),
-                rich("Please use ", GOLD),
-                rich(replacement, GOLD)
-                    .underlined()
-                    .click(Click::Suggest(replacement)),
-                rich(" instead.", GOLD),
-            ]);
-        } else {
-            out.push(rich(doc.footer, GRAY));
-        }
+        out.push(rich(doc.footer, GRAY));
     }
     out
 }
@@ -270,7 +251,7 @@ fn usage(call: &mut Call, root: &str, command: Topic, key: &str, name: &str) -> 
         out.extend([
             RichSpan::new("\n"),
             rich("> ", GRAY),
-            rich("List Subcommands", GOLD)
+            rich("List Subcommands", ACCENT)
                 .italic()
                 .click(Click::Run(&list))
                 .hover("List all subcommands of this command", None),
@@ -281,7 +262,7 @@ fn usage(call: &mut Call, root: &str, command: Topic, key: &str, name: &str) -> 
 
 pub(super) fn show(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let root = if call.child_command {
-        "/worldedit help"
+        "/rustedit help"
     } else {
         "//help"
     };
@@ -297,9 +278,9 @@ pub(super) fn show(call: &mut Call, args: &mut Arguments) -> Result<()> {
     };
     let Some(mut current) = detect(first).map(Topic::Route) else {
         call.source.reply_styled(&[
-            span("The command '", RED),
-            span(first, RED),
-            span("' could not be found.", RED),
+            span("The command '", ERROR),
+            span(first, ERROR),
+            span("' could not be found.", ERROR),
         ])?;
         return Ok(());
     };
@@ -309,22 +290,22 @@ pub(super) fn show(call: &mut Call, args: &mut Arguments) -> Result<()> {
         let children = current.children();
         if children.clone().next().is_none() {
             call.source.reply_styled(&[
-                span("'", RED),
-                span(&parent, RED),
-                span("' has no sub-commands. (Maybe '", RED),
-                span(name, RED),
-                span("' is for a parameter?)", RED),
+                span("'", ERROR),
+                span(&parent, ERROR),
+                span("' has no sub-commands. (Maybe '", ERROR),
+                span(name, ERROR),
+                span("' is for a parameter?)", ERROR),
             ])?;
             // The upstream error branch omits the leading slash from the title.
             return usage(call, root, current, &key, &key);
         }
         let Some(child) = children.clone().find(|child| child.name() == name) else {
             call.source.reply_styled(&[
-                span("The sub-command '", RED),
-                span(name, RED),
-                span("' under '", RED),
-                span(&parent, RED),
-                span("' could not be found.", RED),
+                span("The sub-command '", ERROR),
+                span(name, ERROR),
+                span("' under '", ERROR),
+                span(&parent, ERROR),
+                span("' could not be found.", ERROR),
             ])?;
             return list(call, root, page, &key, children);
         };
@@ -345,7 +326,7 @@ mod tests {
     fn every_registered_path_has_one_source_description() {
         assert!(entries::ENTRIES.windows(2).all(|p| p[0].path < p[1].path));
         fn check(parent: &str, topic: Topic) {
-            let key = path(parent, canonical(topic.name()));
+            let key = path(parent, topic.name());
             assert!(entry(&key).is_some(), "{key}");
             for child in topic.children() {
                 check(&key, child);
@@ -388,9 +369,52 @@ mod tests {
         for value in ["set", "/set", "//set"] {
             assert_eq!(detect(value).unwrap().literals[0], "/set");
         }
-        assert_eq!(detect("/we").unwrap().literals[0], "worldedit");
-        assert_eq!(detect("flood").unwrap().literals[0], "floodfill");
+        assert_eq!(detect("/we").unwrap().literals[0], "rustedit");
+        assert_eq!(detect("/re").unwrap().literals[0], "rustedit");
+        assert_eq!(detect("//re").unwrap().literals[0], "/replace");
+        assert_eq!(detect("size").unwrap().literals[0], "size");
+        assert_eq!(detect("/size").unwrap().literals[0], "/size");
+        assert_eq!(detect("//size").unwrap().literals[0], "/size");
+        assert!(detect("flood").is_none());
         assert!(detect("WE").is_none());
         assert!(detect("///set").is_none());
+    }
+
+    #[test]
+    fn generated_help_only_lists_retained_paths() {
+        for path in [
+            "/fast",
+            "/reorder",
+            "none",
+            "selwand",
+            "navwand",
+            "info",
+            "tree",
+            "repl",
+            "cycler",
+            "floodfill",
+            "deltree",
+            "farwand",
+            "lrbuild",
+            "worldedit",
+        ] {
+            assert!(entry(path).is_none(), "{path}");
+        }
+        assert!(
+            entries::ENTRIES
+                .iter()
+                .all(|doc| !doc.footer.contains("This command is deprecated."))
+        );
+        for path in [
+            "rustedit",
+            "rustedit help",
+            "rustedit trace",
+            "tool floodfill",
+            "tool tree",
+            "/perf",
+            "/calculate",
+        ] {
+            assert!(entry(path).is_some(), "{path}");
+        }
     }
 }

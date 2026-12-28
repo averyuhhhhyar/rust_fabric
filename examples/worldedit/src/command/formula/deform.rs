@@ -3,7 +3,7 @@
 //! RegionCommands.deform and EditSession.deformRegion. Evaluate the inverse
 //! mapping and copy every full block before applying any destination writes.
 use super::{
-    Arguments, Call, Coordinates, Formula, Input, PURPLE, Point, QuerySpace, expression,
+    Arguments, Call, Coordinates, Formula, Input, PRIMARY, Point, QuerySpace, expression,
     navigation, span,
 };
 use crate::{Error, Result, command::clipboard, history::BATCH};
@@ -84,8 +84,8 @@ pub(in crate::command) fn deform(call: &mut Call, args: &mut Arguments) -> Resul
     let affected = plan.apply(call, positions(), None)?;
     position.apply(call)?;
     call.source.reply_styled(&[
-        span(&affected.to_string(), PURPLE),
-        span(" blocks have been deformed.", PURPLE),
+        span(&affected.to_string(), PRIMARY),
+        span(" blocks have been deformed.", PRIMARY),
     ])?;
     Ok(())
 }

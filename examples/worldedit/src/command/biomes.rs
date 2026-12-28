@@ -4,7 +4,7 @@
 //! to this call. A server or data pack reload can replace any dynamic key.
 use super::{
     Arguments, Call,
-    feedback::{PURPLE, rich},
+    feedback::{PRIMARY, rich},
 };
 use crate::{
     Error, Result, edit_session::biomes::Filter, math::BlockVector3 as Point, regions::CuboidRegion,
@@ -103,10 +103,10 @@ pub(super) fn list(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let names = selected.iter().map(name).collect::<Vec<_>>();
     let rows = selected.iter().zip(&names).map(|(key, title)| {
         [
-            rich(key.key(), PURPLE),
-            rich(" (", PURPLE),
-            RichSpan::translatable(title).color(PURPLE),
-            rich(")", PURPLE),
+            rich(key.key(), PRIMARY),
+            rich(" (", PRIMARY),
+            RichSpan::translatable(title).color(PRIMARY),
+            rich(")", PRIMARY),
         ]
     });
     page.reply(call, "Available Biomes", "/biomelist -p %page%", rows)
@@ -158,14 +158,14 @@ pub(super) fn info(call: &mut Call, args: &mut Arguments) -> Result<()> {
     super::registry_order::sort(&mut keys, Biome::key);
     let names = keys.iter().map(name).collect::<Vec<_>>();
     let mut parts = Vec::with_capacity(1 + 2 * keys.len());
-    parts.push(rich(caption, PURPLE));
+    parts.push(rich(caption, PRIMARY));
     for (i, (key, title)) in keys.iter().zip(&names).enumerate() {
         if i != 0 {
-            parts.push(rich(", ", PURPLE));
+            parts.push(rich(", ", PRIMARY));
         }
         parts.push(
             RichSpan::translatable(title)
-                .color(PURPLE)
+                .color(PRIMARY)
                 .hover(key.key(), None),
         );
     }

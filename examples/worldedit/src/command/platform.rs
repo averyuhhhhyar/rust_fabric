@@ -4,7 +4,7 @@
 //! from the upstream compatibility target.
 use super::{
     Arguments, Call,
-    feedback::{GRAY, PURPLE, rich, span},
+    feedback::{ACCENT, GRAY, LINK, PRIMARY, rich},
     pagination,
 };
 use crate::Result;
@@ -31,7 +31,7 @@ fn header(title: &'static str) -> Vec<RichSpan<'static>> {
     vec![
         border,
         RichSpan::new(" "),
-        RichSpan::new(title),
+        rich(title, PRIMARY).bold(),
         RichSpan::new(" "),
         border,
         RichSpan::new("\n"),
@@ -44,14 +44,20 @@ fn description() -> String {
 
 pub(super) fn version(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
-    call.source
-        .reply_styled(&[span("WorldEdit version ", PURPLE), span(PORT, PURPLE)])?;
-    call.info("https://github.com/EngineHub/WorldEdit/")?;
+    call.source.reply_rich(&[
+        rich("RustEdit", PRIMARY).bold(),
+        rich(" version ", PRIMARY),
+        rich(PORT, ACCENT),
+    ])?;
+    call.source.reply_rich(&[
+        rich("Upstream ", GRAY),
+        rich("https://github.com/EngineHub/WorldEdit/", LINK),
+    ])?;
     let versions = description();
     let mut platform = header("Platforms");
     platform.extend([
         rich("* ", GRAY),
-        rich(PLATFORM, GRAY).hover("rustfabric:worldedit", None),
+        rich(PLATFORM, ACCENT).hover("rustedit", None),
         rich(&versions, GRAY),
         RichSpan::new("\n"),
     ]);
@@ -64,7 +70,7 @@ pub(super) fn version(call: &mut Call, args: &mut Arguments) -> Result<()> {
             provider
         };
         capabilities.extend([
-            rich(name, GRAY),
+            rich(name, ACCENT),
             rich(": ", GRAY),
             rich(provider, GRAY),
             RichSpan::new("\n"),
@@ -85,6 +91,16 @@ pub(super) fn reload(call: &mut Call, args: &mut Arguments) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn capability_headings_use_the_same_red_as_feedback() {
+        let line = header("Capabilities");
+        assert_eq!(
+            line[2],
+            RichSpan::new("Capabilities").color(0xff5555).bold()
+        );
+        assert_eq!(line.first(), line.get(4));
+    }
+
     #[test]
     fn distinguish_port_identity_from_the_pinned_compatibility_target() {
         assert_eq!(PLATFORM, "Fabric-Rust");

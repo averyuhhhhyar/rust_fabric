@@ -42,6 +42,25 @@ def literal(value):
     return json.dumps(value, ensure_ascii=False)
 
 
+def supported(entries):
+    # GeneralCommands wraps /fast and marks reorderMode @Deprecated.
+    # ToolCommands deprecates standalone registrations only. Keep every
+    # /tool child, including the flood and unbind aliases in the catalog.
+    wrappers = {key for key, (_, note, _) in entries.items()
+                if note.startswith("This command is deprecated.")}
+    if wrappers != {"/fast", "none", "selwand", "navwand", "info", "tree", "repl",
+                    "cycler", "floodfill", "deltree", "farwand", "lrbuild"}:
+        raise ValueError("unexpected deprecated command metadata")
+    excluded = wrappers | {"/reorder"}
+    for name, (summary, footer, parts) in entries.items():
+        root, gap, child = name.partition(" ")
+        if root in excluded:
+            continue
+        if root == "worldedit":
+            name = "rustedit" + gap + child
+        yield name, (summary.replace("WorldEdit", "RustEdit"), footer, parts)
+
+
 def generate(document):
     if document["schema"] != 1:
         raise ValueError("unsupported help catalog")
@@ -61,7 +80,7 @@ def generate(document):
         "#[rustfmt::skip]",
         "pub(super) static ENTRIES: &[Entry] = &[",
     ]
-    for name, (summary, footer, parts) in sorted(entries.items()):
+    for name, (summary, footer, parts) in sorted(supported(entries)):
         lines.extend([
             f"    Entry {{ path: {literal(name)},",
             f"        summary: {literal(summary)},",

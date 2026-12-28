@@ -12,7 +12,7 @@ use crate::{
     Error,
     command::{
         arguments::double,
-        feedback::{PURPLE, span},
+        feedback::{PRIMARY, span},
     },
     edit_session::EditSession,
     regions::Selection,
@@ -264,8 +264,8 @@ pub(in crate::command) fn run(call: &mut Call, args: &mut Arguments) -> Result<(
     };
     let count = plant(call, region, density, key, &keys)?;
     call.source.reply_styled(&[
-        span(&count.to_string(), PURPLE),
-        span(" trees created.", PURPLE),
+        span(&count.to_string(), PRIMARY),
+        span(" trees created.", PRIMARY),
     ])?;
     Ok(())
 }

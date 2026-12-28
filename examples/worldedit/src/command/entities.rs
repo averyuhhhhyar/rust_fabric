@@ -6,7 +6,7 @@ mod filters;
 use super::{
     Arguments, Call, Error, Point, Result,
     arguments::integer,
-    feedback::{PURPLE, span},
+    feedback::{PRIMARY, span},
 };
 use fabric::{
     java::{JObject, Java},
@@ -186,15 +186,15 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let removed = apply(call, origin, f64::from(radius), radius < 0, target, flags)?.to_string();
     if target == Target::Mobs {
         call.source.reply_styled(&[
-            span(&removed, PURPLE),
-            span(" mobs have been killed in a radius of ", PURPLE),
-            span(&radius.to_string(), PURPLE),
-            span(".", PURPLE),
+            span(&removed, PRIMARY),
+            span(" mobs have been killed in a radius of ", PRIMARY),
+            span(&radius.to_string(), PRIMARY),
+            span(".", PRIMARY),
         ])?;
     } else {
         call.source.reply_styled(&[
-            span(&removed, PURPLE),
-            span(" entities have been marked for removal.", PURPLE),
+            span(&removed, PRIMARY),
+            span(" entities have been marked for removal.", PRIMARY),
         ])?;
     }
     Ok(())

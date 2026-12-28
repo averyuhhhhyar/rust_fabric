@@ -6,7 +6,7 @@
 use super::{Call, Point, Result};
 use crate::{
     Error,
-    command::feedback::{PURPLE, rich},
+    command::feedback::{PRIMARY, rich},
     function::{Pattern, split_state},
 };
 use fabric::server::chat::RichSpan;
@@ -30,8 +30,8 @@ fn name(call: &mut Call, pattern: &Pattern) -> Result<Option<String>> {
 
 fn label(key: Option<&str>) -> RichSpan<'_> {
     key.map_or_else(
-        || rich("pattern", PURPLE),
-        |s| RichSpan::translatable(s).color(PURPLE),
+        || rich("pattern", PRIMARY),
+        |s| RichSpan::translatable(s).color(PRIMARY),
     )
 }
 
@@ -50,11 +50,11 @@ impl Build {
         let primary = name(call, &self.primary)?;
         let secondary = name(call, &self.secondary)?;
         call.source.reply_rich(&[
-            rich("Left-click set to ", PURPLE),
+            rich("Left-click set to ", PRIMARY),
             label(primary.as_deref()),
-            rich("; right-click set to ", PURPLE),
+            rich("; right-click set to ", PRIMARY),
             label(secondary.as_deref()),
-            rich(".", PURPLE),
+            rich(".", PRIMARY),
         ])?;
         Ok(())
     }

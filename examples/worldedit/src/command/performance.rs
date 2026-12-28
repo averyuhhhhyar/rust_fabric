@@ -1,13 +1,12 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! GeneralCommands fast and perf and the interactive SideEffectBox.
+//! GeneralCommands perf and the interactive SideEffectBox.
 use super::{
     Arguments, Call,
-    feedback::{GOLD, GRAY, PURPLE, RED, YELLOW, rich, span},
+    feedback::{ERROR, GRAY, PRIMARY, SOFT, rich, span},
 };
 use crate::{
     Error, Expected, Result,
-    local_session::EffectOrigin,
     util::side_effect_set::{SideEffect, SideEffectSet, State},
 };
 use fabric::server::{
@@ -129,89 +128,9 @@ pub(super) fn boolean(input: &str, arg: &'static str) -> Result<bool> {
     }
 }
 
-fn deprecate(call: &mut Call, arg: Option<&str>) -> Result<()> {
-    let warning = rich(
-        "//fast duplicates //perf and will be removed in WorldEdit 8. ",
-        GOLD,
-    );
-    match arg.map(str::to_ascii_lowercase).as_deref() {
-        None => call.source.reply_rich(&[
-            warning,
-            rich(
-                "There is not yet a replacement for //fast with no arguments",
-                GOLD,
-            ),
-        ])?,
-        Some(raw @ ("on" | "off")) => {
-            let replacement = if raw == "on" {
-                "//perf off"
-            } else {
-                "//perf on"
-            };
-            call.source.reply_rich(&[
-                warning,
-                rich("Please use ", GOLD),
-                rich(replacement, GOLD)
-                    .underlined()
-                    .click(Click::Suggest(replacement)),
-                rich(" instead.", GOLD),
-            ])?;
-        }
-        Some(other) => call.source.reply_rich(&[
-            warning,
-            rich(&format!("There is no replacement for //fast {other}"), GOLD),
-        ])?,
-    }
-    Ok(())
-}
-
-pub(super) fn reorder(call: &mut Call, args: &mut Arguments) -> Result<()> {
-    let requested = args
-        .next()
-        .map(crate::edit_session::reorder::Reorder::parse)
-        .transpose()?;
-    args.finish()?;
-    let message = if let Some(mode) = requested {
-        let id = call.source.player_id()?.unwrap_or_default();
-        crate::local_session::set_command_order(&id, call.state, mode)?;
-        "The reorder mode is now "
-    } else {
-        "The reorder mode is "
-    };
-    call.source.reply_styled(&[
-        span(message, PURPLE),
-        span(call.state.reorder.name(), PURPLE),
-    ])?;
-    Ok(())
-}
-
-fn set_effects(call: &mut Call, set: SideEffectSet, origin: EffectOrigin) -> Result<()> {
+fn set_effects(call: &mut Call, set: SideEffectSet) -> Result<()> {
     let id = call.source.player_id()?.unwrap_or_default();
-    crate::local_session::set_command_effects(&id, call.state, set, origin)
-}
-
-pub(super) fn fast(call: &mut Call, args: &mut Arguments) -> Result<()> {
-    let input = args.next();
-    let requested = input.map(|word| boolean(word, "[fastMode]")).transpose()?;
-    args.finish()?;
-    deprecate(call, input)?;
-    // LocalSession.hasFastMode checks *all* flags, including the two
-    // non-exposed defaults left enabled by SideEffectSet.none().
-    let active = !call.state.effects.does_apply_any();
-    if requested == Some(active) {
-        return Err(Error::message(if active {
-            "Fast mode already enabled."
-        } else {
-            "Fast mode already disabled."
-        }));
-    }
-    if active {
-        set_effects(call, SideEffectSet::defaults(), EffectOrigin::Preset)?;
-        call.info("Fast mode disabled.")
-    } else {
-        set_effects(call, SideEffectSet::none(), EffectOrigin::Preset)?;
-        call.info("Fast mode enabled. Lighting in the affected chunks may be wrong and/or you may need to rejoin to see changes.")
-    }
+    crate::local_session::set_command_effects(&id, call.state, set)
 }
 
 fn box_message(call: &mut Call) -> Result<()> {
@@ -229,12 +148,18 @@ fn box_message(call: &mut Call) -> Result<()> {
             },
         ]
     });
-    let border = rich("----------------", YELLOW).strikethrough();
+    let border = rich("----------------", SOFT).strikethrough();
     let space = RichSpan::new(" ");
-    let mut parts = vec![border, space, RichSpan::new("Side Effects"), space, border];
+    let mut parts = vec![
+        border,
+        space,
+        rich("Side Effects", PRIMARY).bold(),
+        space,
+        border,
+    ];
     for (effect, actions) in SUPPORTED.into_iter().zip(&commands) {
         parts.push(RichSpan::new("\n"));
-        parts.push(rich(display(effect), YELLOW).hover(description(effect), None));
+        parts.push(rich(display(effect), SOFT).hover(description(effect), None));
         for ((choice, command), hint) in
             [State::Off, State::On].into_iter().zip(actions).zip(&hints)
         {
@@ -267,10 +192,10 @@ pub(super) fn perf(call: &mut Call, args: &mut Arguments) -> Result<()> {
             && !same
         {
             set = set.with(effect, next);
-            set_effects(call, set, EffectOrigin::Derived)?;
+            set_effects(call, set)?;
         }
         if !show || requested.is_none() {
-            let color = if same { RED } else { PURPLE };
+            let color = if same { ERROR } else { PRIMARY };
             let action = if same {
                 "\" is already "
             } else if requested.is_some() {
@@ -292,11 +217,11 @@ pub(super) fn perf(call: &mut Call, args: &mut Arguments) -> Result<()> {
         for effect in SUPPORTED {
             set = set.with(effect, next);
         }
-        set_effects(call, set, EffectOrigin::Derived)?;
+        set_effects(call, set)?;
         if !show {
             call.source.reply_styled(&[
-                span("All side effects set to ", PURPLE),
-                span(label(next), PURPLE),
+                span("All side effects set to ", PRIMARY),
+                span(label(next), PRIMARY),
             ])?;
         }
     }

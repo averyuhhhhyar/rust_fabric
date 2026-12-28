@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! SmoothBrush and SnowSmoothBrush sample ten extra blocks above the
 //! brush. Their ground filter is independent of the brush's write mask.
-use super::{Arguments, Call, Mask, PURPLE, Point, Result, double, integer, span, unbind_hint};
+use super::{Arguments, Call, Mask, PRIMARY, Point, Result, double, integer, span, unbind_hint};
 use crate::{command::smooth, regions::CuboidRegion};
 
 #[derive(Debug)]
@@ -102,31 +102,31 @@ impl Smoother {
         let radius = (radius as i32).to_string();
         let iterations = self.iterations.to_string();
         let mut spans = vec![
-            span(title, PURPLE),
-            span(&radius, PURPLE),
-            span(" x ", PURPLE),
-            span(&iterations, PURPLE),
-            span("x using ", PURPLE),
+            span(title, PRIMARY),
+            span(&radius, PRIMARY),
+            span(" x ", PRIMARY),
+            span(&iterations, PRIMARY),
+            span("x using ", PRIMARY),
             span(
                 if self.ground.is_some() {
                     "filter"
                 } else {
                     "any block"
                 },
-                PURPLE,
+                PRIMARY,
             ),
         ];
         if let Some(depth) = self.snow_depth {
             let depth = depth.to_string();
             spans.extend([
-                span("), ", PURPLE),
-                span(&depth, PURPLE),
-                span(" snow blocks.", PURPLE),
+                span("), ", PRIMARY),
+                span(&depth, PRIMARY),
+                span(" snow blocks.", PRIMARY),
             ]);
             call.source.reply_styled(&spans)?;
             return Ok(());
         }
-        spans.push(span(").", PURPLE));
+        spans.push(span(").", PRIMARY));
         call.source.reply_styled(&spans)?;
         unbind_hint(call)
     }

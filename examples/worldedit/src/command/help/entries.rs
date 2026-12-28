@@ -147,12 +147,6 @@ pub(super) static ENTRIES: &[Entry] = &[
         parts: &[
             Part("<pattern>", None, "The pattern of blocks to set"),
         ] },
-    Entry { path: "/fast",
-        summary: "Toggle fast mode",
-        footer: "This command is deprecated. //fast duplicates //perf and will be removed in WorldEdit 8.\nPlease use //perf instead.",
-        parts: &[
-            Part("[fastMode]", Some("none"), "The new fast mode state"),
-        ] },
     Entry { path: "/feature",
         summary: "Generate Minecraft features",
         footer: "",
@@ -225,7 +219,7 @@ pub(super) static ENTRIES: &[Entry] = &[
             Part("[height]", Some("1"), "The height of the cylinder"),
         ] },
     Entry { path: "/help",
-        summary: "Displays help for WorldEdit commands",
+        summary: "Displays help for RustEdit commands",
         footer: "",
         parts: &[
             Part("  -s", None, "List sub-commands of the given command, if applicable"),
@@ -382,12 +376,6 @@ pub(super) static ENTRIES: &[Entry] = &[
             Part("<registry>", None, "The registry to search through"),
             Part("  -p", Some("1"), "Page of results to return"),
             Part("[queryBits...]", Some("*"), "Search query"),
-        ] },
-    Entry { path: "/reorder",
-        summary: "Sets the reorder mode of WorldEdit",
-        footer: "",
-        parts: &[
-            Part("[reorderMode]", Some("none"), "The reorder mode"),
         ] },
     Entry { path: "/replace",
         summary: "Replace all blocks in the selection with another",
@@ -848,21 +836,11 @@ pub(super) static ENTRIES: &[Entry] = &[
             Part("<filename>", None, "Filename of the CraftScript to load"),
             Part("[args...]", Some("none"), "Arguments to the CraftScript"),
         ] },
-    Entry { path: "cycler",
-        summary: "Block data cycler tool",
-        footer: "This command is deprecated. Global tool names cause conflicts and will be removed in WorldEdit 8.\nPlease use /tool cycler instead.",
-        parts: &[
-        ] },
     Entry { path: "delchunks",
         summary: "Delete chunks that your selection includes",
         footer: "",
         parts: &[
             Part("  -o", None, "Only delete chunks older than the specified time."),
-        ] },
-    Entry { path: "deltree",
-        summary: "Floating tree remover tool",
-        footer: "This command is deprecated. Global tool names cause conflicts and will be removed in WorldEdit 8.\nPlease use /tool deltree instead.",
-        parts: &[
         ] },
     Entry { path: "descend",
         summary: "Go down a floor",
@@ -876,11 +854,6 @@ pub(super) static ENTRIES: &[Entry] = &[
         parts: &[
             Part("[radius]", Some("none"), "The radius of the square to remove in"),
         ] },
-    Entry { path: "farwand",
-        summary: "Wand at a distance tool",
-        footer: "This command is deprecated. Global tool names cause conflicts and will be removed in WorldEdit 8.\nPlease use /tool farwand instead.",
-        parts: &[
-        ] },
     Entry { path: "fixlava",
         summary: "Fix lava to be stationary",
         footer: "",
@@ -892,13 +865,6 @@ pub(super) static ENTRIES: &[Entry] = &[
         footer: "",
         parts: &[
             Part("<radius>", None, "The radius to fix in"),
-        ] },
-    Entry { path: "floodfill",
-        summary: "Flood fill tool",
-        footer: "This command is deprecated. Global tool names cause conflicts and will be removed in WorldEdit 8.\nPlease use /tool floodfill instead.",
-        parts: &[
-            Part("<pattern>", None, "The pattern to flood fill"),
-            Part("<range>", None, "The range to perform the fill"),
         ] },
     Entry { path: "forestgen",
         summary: "Generate a forest",
@@ -922,11 +888,6 @@ pub(super) static ENTRIES: &[Entry] = &[
             Part("[height]", Some("default-vertical-height"), "The height of the cylinder to convert in"),
             Part("  -f", None, "Also convert coarse dirt"),
         ] },
-    Entry { path: "info",
-        summary: "Block information tool",
-        footer: "This command is deprecated. Global tool names cause conflicts and will be removed in WorldEdit 8.\nPlease use /tool info instead.",
-        parts: &[
-        ] },
     Entry { path: "jumpto",
         summary: "Teleport to a location",
         footer: "",
@@ -937,13 +898,6 @@ pub(super) static ENTRIES: &[Entry] = &[
         footer: "",
         parts: &[
             Part("  -p", Some("1"), "Page number."),
-        ] },
-    Entry { path: "lrbuild",
-        summary: "Long-range building tool",
-        footer: "This command is deprecated. Global tool names cause conflicts and will be removed in WorldEdit 8.\nPlease use /tool lrbuild instead.",
-        parts: &[
-            Part("<primary>", None, "Pattern to set on left-click"),
-            Part("<secondary>", None, "Pattern to set on right-click"),
         ] },
     Entry { path: "mask",
         summary: "Set the brush mask",
@@ -956,16 +910,6 @@ pub(super) static ENTRIES: &[Entry] = &[
         footer: "",
         parts: &[
             Part("<pattern>", None, "The pattern of blocks to use"),
-        ] },
-    Entry { path: "navwand",
-        summary: "Navigation wand tool",
-        footer: "This command is deprecated. Global tool names cause conflicts and will be removed in WorldEdit 8.\nPlease use /tool navwand instead.",
-        parts: &[
-        ] },
-    Entry { path: "none",
-        summary: "Unbind a bound tool from your current item",
-        footer: "This command is deprecated. Global tool names cause conflicts and will be removed in WorldEdit 8.\nPlease use /tool none instead.",
-        parts: &[
         ] },
     Entry { path: "placement",
         summary: "Select which placement to use",
@@ -1022,12 +966,6 @@ pub(super) static ENTRIES: &[Entry] = &[
             Part("<mask>", None, "The mask of blocks to remove"),
             Part("[radius]", Some("50"), "The radius of the square to remove from"),
         ] },
-    Entry { path: "repl",
-        summary: "Block replacer tool",
-        footer: "This command is deprecated. Global tool names cause conflicts and will be removed in WorldEdit 8.\nPlease use /tool repl instead.",
-        parts: &[
-            Part("<pattern>", None, "The pattern of blocks to place"),
-        ] },
     Entry { path: "replacenear",
         summary: "Replace nearby blocks",
         footer: "",
@@ -1041,6 +979,52 @@ pub(super) static ENTRIES: &[Entry] = &[
         footer: "",
         parts: &[
             Part("[snapshot]", Some("none"), "The snapshot to restore"),
+        ] },
+    Entry { path: "rustedit",
+        summary: "RustEdit commands",
+        footer: "",
+        parts: &[
+        ] },
+    Entry { path: "rustedit cui",
+        summary: "Complete CUI handshake (internal usage)",
+        footer: "",
+        parts: &[
+        ] },
+    Entry { path: "rustedit help",
+        summary: "Displays help for RustEdit commands",
+        footer: "",
+        parts: &[
+            Part("  -s", None, "List sub-commands of the given command, if applicable"),
+            Part("  -p", Some("1"), "The page to retrieve"),
+            Part("[command...]", Some("none"), "The command to retrieve help for"),
+        ] },
+    Entry { path: "rustedit reload",
+        summary: "Reload configuration",
+        footer: "",
+        parts: &[
+        ] },
+    Entry { path: "rustedit report",
+        summary: "Writes a report on RustEdit",
+        footer: "",
+        parts: &[
+            Part("  -p", None, "Pastebins the report"),
+        ] },
+    Entry { path: "rustedit trace",
+        summary: "Toggles trace hook",
+        footer: "",
+        parts: &[
+            Part("[hookMode]", Some("none"), "The mode to set the trace hook to"),
+        ] },
+    Entry { path: "rustedit tz",
+        summary: "Set your timezone for snapshots",
+        footer: "",
+        parts: &[
+            Part("<timezone>", None, "The timezone to set"),
+        ] },
+    Entry { path: "rustedit version",
+        summary: "Get RustEdit version",
+        footer: "",
+        parts: &[
         ] },
     Entry { path: "schematic",
         summary: "Schematic commands for saving/loading areas",
@@ -1097,11 +1081,6 @@ pub(super) static ENTRIES: &[Entry] = &[
             Part("  -i", None, "Only search for items"),
             Part("  -p", Some("1"), "Page of results to return"),
             Part("<query...>", None, "Search query"),
-        ] },
-    Entry { path: "selwand",
-        summary: "Selection wand tool",
-        footer: "This command is deprecated. Global tool names cause conflicts and will be removed in WorldEdit 8.\nPlease use /tool selwand instead.",
-        parts: &[
         ] },
     Entry { path: "size",
         summary: "Set the brush size",
@@ -1275,12 +1254,6 @@ pub(super) static ENTRIES: &[Entry] = &[
         parts: &[
             Part("[mask]", Some("none"), "The trace mask to set"),
         ] },
-    Entry { path: "tree",
-        summary: "Tree generator tool",
-        footer: "This command is deprecated. Global tool names cause conflicts and will be removed in WorldEdit 8.\nPlease use /tool tree instead.",
-        parts: &[
-            Part("[type]", Some("tree"), "Type of tree to generate"),
-        ] },
     Entry { path: "undo",
         summary: "Undoes the last action (from history)",
         footer: "",
@@ -1300,51 +1273,5 @@ pub(super) static ENTRIES: &[Entry] = &[
             Part("<distance>", None, "Distance to go upwards"),
             Part("  -f", None, "Force using flight to keep you still"),
             Part("  -g", None, "Force using glass to keep you still"),
-        ] },
-    Entry { path: "worldedit",
-        summary: "WorldEdit commands",
-        footer: "",
-        parts: &[
-        ] },
-    Entry { path: "worldedit cui",
-        summary: "Complete CUI handshake (internal usage)",
-        footer: "",
-        parts: &[
-        ] },
-    Entry { path: "worldedit help",
-        summary: "Displays help for WorldEdit commands",
-        footer: "",
-        parts: &[
-            Part("  -s", None, "List sub-commands of the given command, if applicable"),
-            Part("  -p", Some("1"), "The page to retrieve"),
-            Part("[command...]", Some("none"), "The command to retrieve help for"),
-        ] },
-    Entry { path: "worldedit reload",
-        summary: "Reload configuration",
-        footer: "",
-        parts: &[
-        ] },
-    Entry { path: "worldedit report",
-        summary: "Writes a report on WorldEdit",
-        footer: "",
-        parts: &[
-            Part("  -p", None, "Pastebins the report"),
-        ] },
-    Entry { path: "worldedit trace",
-        summary: "Toggles trace hook",
-        footer: "",
-        parts: &[
-            Part("[hookMode]", Some("none"), "The mode to set the trace hook to"),
-        ] },
-    Entry { path: "worldedit tz",
-        summary: "Set your timezone for snapshots",
-        footer: "",
-        parts: &[
-            Part("<timezone>", None, "The timezone to set"),
-        ] },
-    Entry { path: "worldedit version",
-        summary: "Get WorldEdit version",
-        footer: "",
-        parts: &[
         ] },
 ];

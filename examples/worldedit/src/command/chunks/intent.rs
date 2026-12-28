@@ -4,8 +4,8 @@
 //! ChunkCommands deletion requests. Never accept a path from untrusted
 //! JSON as authority. The game supplies the active server root, dimensions
 //! and, at enqueue time only, the exact world of this command.
-use super::{Call, PURPLE, chunks, order, rich};
-use crate::command::feedback::{AQUA, GRAY};
+use super::{Call, PRIMARY, chunks, order, rich};
+use crate::command::feedback::{GRAY, LINK};
 use fabric::{
     java::{JObject, Java},
     server::chat::{Click, RichSpan},
@@ -359,9 +359,9 @@ pub(super) fn schedule(call: &mut Call, before: Option<i32>) -> crate::Result<()
     call.source.reply_rich(&[
         rich(
             "You can mark more chunks for deletion, or to stop now, run: ",
-            PURPLE,
+            PRIMARY,
         ),
-        rich("/stop", AQUA).click(Click::Suggest("/stop")),
+        rich("/stop", LINK).click(Click::Suggest("/stop")),
     ])?;
     Ok(())
 }
@@ -378,12 +378,12 @@ pub(crate) fn consume(java: &mut Java, server: &JObject<'_>, config: &Path) {
         let scope = startup(java, server).map_err(|_| Error::other("missing startup context"))?;
         let profile = Profile::open(dir, &scope)?;
         let count = profile.consume(&mut signing(java))?;
-        eprintln!("WorldEdit processed {count} matching chunks.");
+        eprintln!("RustEdit processed {count} matching chunks.");
         Ok(())
     };
     if let Err(e) = run() {
         eprintln!(
-            "WorldEdit did not complete pending chunk deletion. Check the manifest, region backups and startup log. {e}"
+            "RustEdit did not complete pending chunk deletion. Check the manifest, region backups and startup log. {e}"
         );
     }
 }

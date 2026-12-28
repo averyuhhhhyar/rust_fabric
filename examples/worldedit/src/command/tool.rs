@@ -14,7 +14,7 @@ mod stack;
 mod trees;
 use super::{
     Arguments, Call,
-    feedback::{AQUA, GOLD, GRAY, PURPLE, rich},
+    feedback::{GRAY, LINK, PRIMARY, rich},
 };
 use crate::settings::{self, Settings};
 use crate::{Error, Result, math::BlockVector3 as Point};
@@ -132,7 +132,7 @@ impl Tool {
             Self::Distance(trace) => {
                 let target = trace.target(call)?;
                 if let Ok(message) = call.state.selector.set(right, target) {
-                    call.source.reply(&message, PURPLE)?;
+                    call.source.reply(&message, PRIMARY)?;
                 }
                 Ok(true)
             }
@@ -393,18 +393,18 @@ fn block_item_error(name: &str) -> Error {
 pub(super) fn toggle(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
     player(call)?;
-    let command = |name| rich(name, AQUA).click(Click::Run(name));
+    let command = |name| rich(name, LINK).click(Click::Run(name));
     call.source.reply_rich(&[
         rich(
             "The selection wand is now a normal tool. You can disable it with ",
-            PURPLE,
+            PRIMARY,
         ),
         command("/tool none"),
-        rich(" and rebind it to any item with ", PURPLE),
+        rich(" and rebind it to any item with ", PRIMARY),
         command("/tool selwand"),
-        rich(" or get a new wand with ", PURPLE),
+        rich(" or get a new wand with ", PRIMARY),
         command("//wand"),
-        rich(".", PURPLE),
+        rich(".", PRIMARY),
     ])?;
     Ok(())
 }
@@ -414,17 +414,15 @@ fn check_range(call: &mut Call, radius: f64) -> Result<bool> {
     if radius <= f64::from(max) {
         return Ok(true);
     }
-    use super::feedback::{RED, span};
+    use super::feedback::{ERROR, span};
     call.source.reply_styled(&[
-        span("Maximum range is ", RED),
-        span(&max.to_string(), RED),
-        span(".", RED),
+        span("Maximum range is ", ERROR),
+        span(&max.to_string(), ERROR),
+        span(".", ERROR),
     ])?;
     Ok(false)
 }
 
-/// ToolCommands delegates all standalone forms through a deprecated wrapper.
-/// The global aliases retain their replacement links even on an invalid item.
 pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
     player(call)?;
     let tool = match call.literal {
@@ -453,7 +451,7 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
             let mask = call.mask_at(args.next().unwrap_or("!#existing"), "[mask]")?;
             Some(Tool::Stack(range, mask))
         }
-        "floodfill" | "flood" => {
+        "floodfill" => {
             let pattern = args.required("<pattern>")?;
             let range = args.required("<range>")?;
             let pattern = call.parse_pattern(pattern, "<pattern>")?;
@@ -463,20 +461,6 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
         _ => None,
     };
     args.finish()?;
-    if !call.child_command {
-        let suggested = format!("/tool {}", call.literal);
-        call.source.reply_rich(&[
-            rich(
-                "Global tool names cause conflicts and will be removed in WorldEdit 8. ",
-                GOLD,
-            ),
-            rich("Please use ", GOLD),
-            rich(&suggested, GOLD)
-                .underlined()
-                .click(Click::Suggest(&suggested)),
-            rich(" instead.", GOLD),
-        ])?;
-    }
     if let Some(Tool::Flood(_, radius)) = &tool
         && !check_range(call, f64::from(*radius))?
     {
@@ -531,13 +515,13 @@ pub(super) fn bind(call: &mut Call, args: &mut Arguments) -> Result<()> {
         }
     })?;
     call.source.reply_rich(&[
-        rich(&format!("{caption} bound to "), PURPLE),
-        rich(&name, PURPLE),
-        rich(".", PURPLE),
+        rich(&format!("{caption} bound to "), PRIMARY),
+        rich(&name, PRIMARY),
+        rich(".", PRIMARY),
     ])?;
     call.source.reply_rich(&[
         rich("Run ", GRAY),
-        rich("/tool unbind", AQUA).click(Click::Suggest("/tool unbind")),
+        rich("/tool unbind", LINK).click(Click::Suggest("/tool unbind")),
         rich(" while holding the item to unbind it.", GRAY),
     ])?;
     if let Some(binding) = describe
@@ -738,7 +722,7 @@ fn click(
                     && wand.can_use(source)?
                 {
                     if let Ok(message) = state.selector.set(right, point) {
-                        source.reply(&message, PURPLE)?;
+                        source.reply(&message, PRIMARY)?;
                     }
                     true
                 } else {

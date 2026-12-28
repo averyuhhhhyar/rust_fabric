@@ -171,8 +171,8 @@ pub(super) fn flora(call: &mut Call, args: &mut Arguments) -> Result<()> {
         })?;
     }
     call.source.reply_styled(&[
-        super::feedback::span(&affected.to_string(), super::feedback::PURPLE),
-        super::feedback::span(" flora created.", super::feedback::PURPLE),
+        super::feedback::span(&affected.to_string(), super::feedback::PRIMARY),
+        super::feedback::span(" flora created.", super::feedback::PRIMARY),
     ])?;
     Ok(())
 }

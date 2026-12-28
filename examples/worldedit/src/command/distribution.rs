@@ -5,7 +5,7 @@ use super::{
     Arguments, Call,
     arguments::integer,
     clipboard,
-    feedback::{GOLD, GRAY, PURPLE, YELLOW, rich},
+    feedback::{ACCENT, GRAY, PRIMARY, SOFT, rich},
     pagination::Page,
 };
 use crate::{
@@ -184,14 +184,14 @@ impl Line {
     fn spans<'a>(&'a self, translation: &'a str) -> Vec<RichSpan<'a>> {
         let tooltip = self.state.as_deref().unwrap_or(&self.block);
         let mut parts = vec![
-            rich(&self.percent, GOLD),
-            rich(&self.amount, YELLOW),
+            rich(&self.percent, ACCENT),
+            rich(&self.amount, SOFT),
             RichSpan::translatable(translation)
-                .color(PURPLE)
+                .color(PRIMARY)
                 .hover(tooltip, Some(GRAY)),
         ];
         if self.state.is_some() {
-            parts.push(rich("*", PURPLE).hover(tooltip, Some(GRAY)));
+            parts.push(rich("*", PRIMARY).hover(tooltip, Some(GRAY)));
         }
         parts
     }

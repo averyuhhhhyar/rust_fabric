@@ -98,9 +98,9 @@ pub(super) fn load(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let clip = folder.load(name, call.source, &mut call.state.blocks)?;
     call.state.clipboard = Some(clip);
     call.source.reply_rich(&[
-        rich(name, feedback::GOLD),
-        rich(" loaded. Paste it with ", feedback::PURPLE),
-        rich("//paste", feedback::AQUA).click(Click::Suggest("//paste")),
+        rich(name, feedback::ACCENT),
+        rich(" loaded. Paste it with ", feedback::PRIMARY),
+        rich("//paste", feedback::LINK).click(Click::Suggest("//paste")),
     ])?;
     Ok(())
 }
@@ -117,11 +117,11 @@ pub(super) fn save(call: &mut Call, args: &mut Arguments) -> Result<()> {
         _ => {
             // Read-only formats have no writer. Never create a placeholder
             // file or truncate a previous save for this error.
-            use feedback::{RED, span};
+            use feedback::{ERROR, span};
             call.source.reply_styled(&[
-                span("Failed to save schematic", RED),
-                span(": ", RED),
-                span("This format does not support saving", RED),
+                span("Failed to save schematic", ERROR),
+                span(": ", ERROR),
+                span("This format does not support saving", ERROR),
             ])?;
             return Ok(());
         }
@@ -192,11 +192,11 @@ pub(super) fn list(call: &mut Call, args: &mut Arguments) -> Result<()> {
             _ => "Unknown",
         };
         [
-            rich("[L]", feedback::GOLD)
+            rich("[L]", feedback::ACCENT)
                 .click(Click::Run(command))
                 .hover("Click to load", None),
-            rich(" ", feedback::PURPLE),
-            rich(&file.name, 0x00aa00).hover(format, None),
+            rich(" ", feedback::PRIMARY),
+            rich(&file.name, feedback::ACCENT).hover(format, None),
         ]
     });
     let flag = if old {

@@ -75,16 +75,15 @@ impl Reply {
     }
 
     fn send(self, source: &mut Context) -> fabric::Result<()> {
-        let red = feedback::RED;
-        let purple = feedback::PURPLE;
         match self {
-            Self::Number(label, value) => {
-                source.reply_styled(&[span(&label, purple), span(&value, purple)])
-            }
+            Self::Number(label, value) => source.reply_styled(&[
+                span(&label, feedback::PRIMARY),
+                span(&value, feedback::PRIMARY),
+            ]),
             Self::Error(error) => source.reply_styled(&[
-                span("An error occurred", red),
-                span(": ", red),
-                span(&error.message, red),
+                span("An error occurred", feedback::ERROR),
+                span(": ", feedback::ERROR),
+                span(&error.message, feedback::ERROR),
             ]),
         }
     }
@@ -169,10 +168,10 @@ pub(super) fn set_timeout(call: &mut Call, args: &mut Arguments) -> Result<()> {
             .source
             .has_permission("worldedit:timeout.unrestricted")?;
     let (prefix, value, color) = if denied {
-        ("Your maximum allowable timeout is ", max, feedback::RED)
+        ("Your maximum allowable timeout is ", max, feedback::ERROR)
     } else {
         crate::local_session::SessionLimit::Timeout.store(call.source, call.state, timeout)?;
-        ("Timeout time set to ", timeout, feedback::PURPLE)
+        ("Timeout time set to ", timeout, feedback::PRIMARY)
     };
     // The Java command discards the immutable component returned by
     // append, so the optional return-to-default hint is absent in game.
@@ -193,13 +192,15 @@ pub(super) fn calculate(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let expression = match Expression::compile(&input, &[]) {
         Ok(expr) => expr,
         Err(error) => {
-            let red = feedback::RED;
             call.source.reply_styled(&[
-                span("'", red),
-                span(&input, red),
-                span("' could not be parsed as a valid expression: '", red),
-                span(&error.message, red),
-                span("'", red),
+                span("'", feedback::ERROR),
+                span(&input, feedback::ERROR),
+                span(
+                    "' could not be parsed as a valid expression: '",
+                    feedback::ERROR,
+                ),
+                span(&error.message, feedback::ERROR),
+                span("'", feedback::ERROR),
             ])?;
             return Ok(());
         }

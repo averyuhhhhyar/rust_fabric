@@ -6,7 +6,7 @@ pub(super) mod visitor;
 use super::{
     Arguments, Call,
     arguments::{chunk_coordinates, coordinates, direction, integer},
-    feedback::{GOLD, GRAY, PURPLE, YELLOW, rich, span},
+    feedback::{ACCENT, GRAY, PRIMARY, SOFT, rich, span},
 };
 use crate::local_session::{Placement, PlacementType};
 use crate::regions::{Selection, SelectionMode, round::Kind};
@@ -57,9 +57,9 @@ pub(super) fn select(call: &mut Call, args: &mut Arguments) -> Result<()> {
                     )
                 })?;
                 call.source.reply_styled(&[
-                    span("Your default region selector is now ", PURPLE),
-                    span(code, PURPLE),
-                    span(".", PURPLE),
+                    span("Your default region selector is now ", PRIMARY),
+                    span(code, PRIMARY),
+                    span(".", PRIMARY),
                 ])?;
                 call.state.selector = next;
             } else {
@@ -83,7 +83,7 @@ fn modes(call: &mut Call) -> Result<()> {
         ("convex", "Select a convex polyhedral"),
     ];
     let links = MODES.map(|(name, _)| format!("//sel {name}"));
-    let rule = rich("---------------", YELLOW).strikethrough();
+    let rule = rich("---------------", SOFT).strikethrough();
     let mut parts = vec![
         rule,
         RichSpan::new(" "),
@@ -96,7 +96,7 @@ fn modes(call: &mut Call) -> Result<()> {
     for ((name, desc), link) in MODES.into_iter().zip(&links) {
         parts.extend([
             RichSpan::new("\n"),
-            rich(name, GOLD)
+            rich(name, ACCENT)
                 .hover("Click to select", None)
                 .click(Click::Suggest(link)),
             RichSpan::new(": "),
@@ -128,8 +128,10 @@ fn describe_position(call: &mut Call, selection: &Selection) -> Result<()> {
         } else {
             "X/Y/Z Radius: "
         };
-        call.source
-            .reply_rich(&[rich(label, PURPLE), rich(&shape.describe_radius(), PURPLE)])?;
+        call.source.reply_rich(&[
+            rich(label, PRIMARY),
+            rich(&shape.describe_radius(), PRIMARY),
+        ])?;
     } else {
         let region = selection.bounds;
         for (label, point) in [("Position 1: ", region.pos1), ("Position 2: ", region.pos2)] {
@@ -146,8 +148,8 @@ fn describe_position(call: &mut Call, selection: &Selection) -> Result<()> {
 
 fn copy_point(call: &mut Call, label: &str, point: String, copied: String) -> Result<()> {
     call.source.reply_rich(&[
-        rich(label, PURPLE),
-        rich(&point, PURPLE)
+        rich(label, PRIMARY),
+        rich(&point, PRIMARY)
             .hover("Click to copy", None)
             .click(Click::Copy(&copied)),
     ])?;

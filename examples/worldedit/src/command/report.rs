@@ -4,7 +4,7 @@
 //! Do not include JVM arguments, thread names, player IDs or configured paths.
 use super::{
     Arguments, Call, Result,
-    feedback::{PURPLE, RED, span},
+    feedback::{ERROR, PRIMARY, span},
 };
 use crate::settings::Settings;
 use cap_std::{
@@ -29,7 +29,7 @@ fn render(runtime: &str, settings: &Settings) -> String {
     use std::fmt::Write;
     const RULE: &str = "================================";
     let mut report = format!(
-        "{RULE}\nSystem Information\n{RULE}\n\n{runtime}\n\n{RULE}\nWorldEdit Configuration\n{RULE}\n\nConfiguration: \n"
+        "{RULE}\nSystem Information\n{RULE}\n\n{runtime}\n\n{RULE}\nRustEdit Configuration\n{RULE}\n\nConfiguration: \n"
     );
     writeln!(report, "\tFabric-Rust: {}", env!("CARGO_PKG_VERSION")).unwrap();
     macro_rules! line {
@@ -107,12 +107,15 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let summary = call.source.with_java(system)?;
     match write_report(&path, &render(&summary, &cfg)) {
         Ok(()) => call.source.reply_styled(&[
-            span("WorldEdit report written to ", PURPLE),
-            span(&path.join("worldedit").join(FILE).to_string_lossy(), PURPLE),
+            span("RustEdit report written to ", PRIMARY),
+            span(
+                &path.join("worldedit").join(FILE).to_string_lossy(),
+                PRIMARY,
+            ),
         ])?,
         Err(error) => call.source.reply_styled(&[
-            span("Failed to write report: ", RED),
-            span(&error.to_string(), RED),
+            span("Failed to write report: ", ERROR),
+            span(&error.to_string(), ERROR),
         ])?,
     }
     if args.flag('p') {
@@ -121,7 +124,7 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
         } else {
             "You are not permitted to do that. Are you in the right mode?"
         };
-        call.source.reply(msg, RED)?;
+        call.source.reply(msg, ERROR)?;
     }
     Ok(())
 }
@@ -138,7 +141,7 @@ mod tests {
         let text = render("Java: Synthetic", &config);
         assert!(!text.contains("private_path"));
         assert!(text.contains(
-            "Java: Synthetic\n\n================================\nWorldEdit Configuration"
+            "Java: Synthetic\n\n================================\nRustEdit Configuration"
         ));
         assert!(text.contains("maxBrushRadius: 6"));
     }

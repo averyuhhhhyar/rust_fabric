@@ -218,7 +218,7 @@ pub(super) fn rotate(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let z = angle(args.next().unwrap_or("0"), "[rotateZ]")?;
     args.finish()?;
     if [x, y, z].iter().any(|value| (value % 90.).abs() > 0.001) {
-        call.source.reply("Note: Interpolation is not yet supported, so angles that are multiples of 90 is recommended.",0xaaaaaa)?;
+        call.source.reply("Note: Interpolation is not yet supported, so angles that are multiples of 90 is recommended.", super::feedback::WARNING)?;
     }
     let clip = call
         .state

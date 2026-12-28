@@ -3,7 +3,7 @@
 //! ServerCUIHandler's cuboid display. Keep real blocks and history untouched.
 use super::{
     Arguments, Call, Error, Result,
-    feedback::{PURPLE, span},
+    feedback::{PRIMARY, span},
     performance,
 };
 use crate::{
@@ -42,7 +42,7 @@ pub(super) fn toggle(call: &mut Call, args: &mut Arguments) -> Result<()> {
     super::tool::player(call)?;
     if !settings::load(call.source)?.server_cui {
         return Err(Error::message(
-            "This functionality is disabled (see WorldEdit configuration).",
+            "This functionality is disabled (see RustEdit configuration).",
         ));
     }
     let active = call.state.preference.draw_selection;
@@ -67,14 +67,14 @@ pub(super) fn toggle(call: &mut Call, args: &mut Arguments) -> Result<()> {
     call.source.reply_styled(&[
         span(
             "Server CUI enabled. This only supports cuboid regions, with a maximum size of ",
-            PURPLE,
+            PRIMARY,
         ),
-        span("48", PURPLE),
-        span("x", PURPLE),
-        span("48", PURPLE),
-        span("x", PURPLE),
-        span("48", PURPLE),
-        span(".", PURPLE),
+        span("48", PRIMARY),
+        span("x", PRIMARY),
+        span("48", PRIMARY),
+        span("x", PRIMARY),
+        span("48", PRIMARY),
+        span(".", PRIMARY),
     ])?;
     Ok(())
 }

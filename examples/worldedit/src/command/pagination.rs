@@ -4,7 +4,7 @@
 //! units against a 47-character line. Only the requested page needs content.
 use super::{
     Call,
-    feedback::{GOLD, PURPLE, RED, YELLOW, rich, span},
+    feedback::{ACCENT, ERROR, PRIMARY, SOFT, rich, span},
 };
 use crate::Result;
 use fabric::server::chat::{Click, RichSpan};
@@ -69,7 +69,7 @@ fn side(
         out.push(space);
     }
     if !border.is_empty() {
-        out.push(rich(border, YELLOW).strikethrough());
+        out.push(rich(border, SOFT).strikethrough());
     }
     if left {
         out.push(space);
@@ -77,7 +77,7 @@ fn side(
 }
 
 fn link<'a>(caption: &'static str, command: &'a str) -> RichSpan<'a> {
-    rich(caption, GOLD)
+    rich(caption, ACCENT)
         .hover("Click to navigate", None)
         .click(Click::Run(command))
 }
@@ -121,7 +121,7 @@ impl Page {
         if self.plain {
             RichSpan::new(text)
         } else {
-            rich(text, PURPLE)
+            rich(text, PRIMARY)
         }
     }
 
@@ -156,9 +156,9 @@ impl Page {
         let window = layout.window(page, rows);
         if window.is_none() {
             call.source.reply_styled(&[
-                span("An error occurred", RED),
-                span(": ", RED),
-                span("Invalid page number", RED),
+                span("An error occurred", ERROR),
+                span(": ", ERROR),
+                span("Invalid page number", ERROR),
             ])?;
         }
         Ok(window)
@@ -185,7 +185,7 @@ impl Page {
         let mut out = Vec::new();
         let space = self.text(" ");
         side(&mut out, title_border, true, space);
-        out.push(self.text(title));
+        out.push(rich(title, PRIMARY).bold());
         side(&mut out, title_border, false, space);
         for row in rows {
             out.push(self.text("\n"));
@@ -208,10 +208,10 @@ impl Page {
                 out.push(link("<<< ", &previous));
             }
             out.extend([
-                rich("Page ", YELLOW),
-                rich(&number, GOLD),
-                rich(" of ", YELLOW),
-                rich(&count, GOLD),
+                rich("Page ", SOFT),
+                rich(&number, ACCENT),
+                rich(" of ", SOFT),
+                rich(&count, ACCENT),
             ]);
             if has_next {
                 out.push(link(" >>>", &next));
@@ -226,6 +226,18 @@ impl Page {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recoloring_navigation_keeps_the_canonical_command() {
+        let command = "/rustedit help -s -p 2";
+        assert_eq!(
+            link(">>>", command),
+            RichSpan::new(">>>")
+                .color(0xff8080)
+                .hover("Click to navigate", None)
+                .click(Click::Run(command))
+        );
+    }
 
     #[test]
     fn titles_and_page_links_use_java_character_counts() {
@@ -254,15 +266,15 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_titles_and_separators_inherit_without_changing_links() {
+    fn snapshot_separators_inherit_without_changing_links() {
         let page = Page::snapshots(2, 9).unwrap();
         assert_eq!(page.range(), 8..9);
         assert!(page.links);
-        assert_eq!(page.text("title"), RichSpan::new("title"));
+        assert_eq!(page.text(" "), RichSpan::new(" "));
         assert_eq!(page.text("\n"), RichSpan::new("\n"));
         assert_eq!(
             Layout::STANDARD.window(1, 9).unwrap().text("title"),
-            rich("title", PURPLE)
+            rich("title", PRIMARY)
         );
         assert!(
             matches!(Page::snapshots(0,9),Err(crate::Error::User(text)) if text=="Invalid page number")

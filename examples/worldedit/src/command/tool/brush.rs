@@ -17,7 +17,7 @@ use crate::{
     command::{
         Arguments, Call,
         arguments::{double, integer},
-        feedback::{AQUA, GRAY, PURPLE, rich, span},
+        feedback::{GRAY, LINK, PRIMARY, rich, span},
         generation, target_block,
     },
     edit_session::EditSession,
@@ -514,10 +514,10 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
             maximum = maximum.max(config.butcher_max_radius);
         }
         if radius > f64::from(maximum) {
-            use crate::command::feedback::RED;
+            use crate::command::feedback::ERROR;
             call.source.reply_styled(&[
-                span("Maximum allowed brush radius: ", RED),
-                span(&format!("{maximum}.0"), RED),
+                span("Maximum allowed brush radius: ", ERROR),
+                span(&format!("{maximum}.0"), ERROR),
             ])?;
             return Ok(());
         }
@@ -527,11 +527,11 @@ pub(in crate::command) fn equip(call: &mut Call, args: &mut Arguments) -> Result
     if let Shape::Splatter(decay) = shape
         && !(0..=10).contains(&decay)
     {
-        use crate::command::feedback::RED;
+        use crate::command::feedback::ERROR;
         call.source.reply_styled(&[
-            span("Splatter brush decay value: ", RED),
-            span(&decay.to_string(), RED),
-            span(" is out of range 0 - 10.", RED),
+            span("Splatter brush decay value: ", ERROR),
+            span(&decay.to_string(), ERROR),
+            span(" is out of range 0 - 10.", ERROR),
         ])?;
         return Ok(());
     }
@@ -571,86 +571,86 @@ fn report(call: &mut Call, shape: &Shape, radius: f64) -> Result<()> {
             return Ok(());
         }
         Shape::Item(item) => call.source.reply_styled(&[
-            span("Set brush to ", PURPLE),
-            span(&item.description(), PURPLE),
-            span(".", PURPLE),
+            span("Set brush to ", PRIMARY),
+            span(&item.description(), PRIMARY),
+            span(".", PRIMARY),
         ])?,
         Shape::Butcher(_) => call.source.reply_styled(&[
-            span("Butcher brush equipped (", PURPLE),
-            span(&(radius as i32).to_string(), PURPLE),
-            span(").", PURPLE),
+            span("Butcher brush equipped (", PRIMARY),
+            span(&(radius as i32).to_string(), PRIMARY),
+            span(").", PRIMARY),
         ])?,
         Shape::Generate(generator) => call.source.reply_styled(&[
-            span("Set brush to ", PURPLE),
-            span(&generator.description(), PURPLE),
-            span(".", PURPLE),
+            span("Set brush to ", PRIMARY),
+            span(&generator.description(), PRIMARY),
+            span(".", PRIMARY),
         ])?,
         Shape::Deform(_, deform) => call.source.reply_styled(&[
-            span("Set brush to ", PURPLE),
-            span(&format!("deformation of {}", deform.expression), PURPLE),
-            span(".", PURPLE),
+            span("Set brush to ", PRIMARY),
+            span(&format!("deformation of {}", deform.expression), PRIMARY),
+            span(".", PRIMARY),
         ])?,
         Shape::Morph(_) => call.source.reply_styled(&[
-            span("Morph brush shape equipped: ", PURPLE),
-            span(&(radius as i32).to_string(), PURPLE),
-            span(".", PURPLE),
+            span("Morph brush shape equipped: ", PRIMARY),
+            span(&(radius as i32).to_string(), PRIMARY),
+            span(".", PRIMARY),
         ])?,
         Shape::Smooth(brush) => return brush.report(call, radius),
         Shape::Snow(_, stack) => call.source.reply_styled(&[
-            span("Set brush to ", PURPLE),
+            span("Set brush to ", PRIMARY),
             span(
                 if *stack {
                     "set snow stacker"
                 } else {
                     "set snow"
                 },
-                PURPLE,
+                PRIMARY,
             ),
-            span(".", PURPLE),
+            span(".", PRIMARY),
         ])?,
         Shape::Clipboard(_) => call.info("Clipboard brush shape equipped.")?,
         Shape::Biome(..) => {
             call.source.reply_styled(&[
-                span("Set brush to ", PURPLE),
-                span("set set biome", PURPLE),
-                span(".", PURPLE),
+                span("Set brush to ", PRIMARY),
+                span("set set biome", PRIMARY),
+                span(".", PRIMARY),
             ])?;
             // BrushCommands.biome sends this again after setOperationBasedBrush.
             unbind_hint(call)?;
         }
         Shape::Region(_, mode) => call.source.reply_styled(&[
-            span("Set brush to ", PURPLE),
-            span(mode.description(), PURPLE),
-            span(".", PURPLE),
+            span("Set brush to ", PRIMARY),
+            span(mode.description(), PRIMARY),
+            span(".", PRIMARY),
         ])?,
         Shape::Gravity(_) => call.source.reply_styled(&[
-            span("Gravity brush equipped (", PURPLE),
-            span(&(radius as i32).to_string(), PURPLE),
-            span(").", PURPLE),
+            span("Gravity brush equipped (", PRIMARY),
+            span(&(radius as i32).to_string(), PRIMARY),
+            span(").", PRIMARY),
         ])?,
         Shape::Extinguish => call.source.reply_styled(&[
-            span("Extinguisher equipped (", PURPLE),
-            span(&(radius as i32).to_string(), PURPLE),
-            span(").", PURPLE),
+            span("Extinguisher equipped (", PRIMARY),
+            span(&(radius as i32).to_string(), PRIMARY),
+            span(").", PRIMARY),
         ])?,
         Shape::Splatter(decay) => call.source.reply_styled(&[
-            span("Splatter brush shape equipped (", PURPLE),
-            span(&(radius as i32).to_string(), PURPLE),
-            span(" with ", PURPLE),
-            span(&decay.to_string(), PURPLE),
-            span(" decay).", PURPLE),
+            span("Splatter brush shape equipped (", PRIMARY),
+            span(&(radius as i32).to_string(), PRIMARY),
+            span(" with ", PRIMARY),
+            span(&decay.to_string(), PRIMARY),
+            span(" decay).", PRIMARY),
         ])?,
         Shape::Sphere => call.source.reply_styled(&[
-            span("Sphere brush shape equipped (", PURPLE),
-            span(&radius.round().to_string(), PURPLE),
-            span(").", PURPLE),
+            span("Sphere brush shape equipped (", PRIMARY),
+            span(&radius.round().to_string(), PRIMARY),
+            span(").", PRIMARY),
         ])?,
         Shape::Cylinder(height) => call.source.reply_styled(&[
-            span("Cylinder brush shape equipped (", PURPLE),
-            span(&(radius as i32).to_string(), PURPLE),
-            span(" by ", PURPLE),
-            span(&height.to_string(), PURPLE),
-            span(").", PURPLE),
+            span("Cylinder brush shape equipped (", PRIMARY),
+            span(&(radius as i32).to_string(), PRIMARY),
+            span(" by ", PRIMARY),
+            span(&height.to_string(), PRIMARY),
+            span(").", PRIMARY),
         ])?,
     }
     unbind_hint(call)
@@ -659,7 +659,7 @@ fn report(call: &mut Call, shape: &Shape, radius: f64) -> Result<()> {
 fn unbind_hint(call: &mut Call) -> Result<()> {
     call.source.reply_rich(&[
         rich("Run ", GRAY),
-        rich("/brush unbind", AQUA).click(Click::Suggest("/brush unbind")),
+        rich("/brush unbind", LINK).click(Click::Suggest("/brush unbind")),
         rich(" while holding the item to unbind it.", GRAY),
     ])?;
     Ok(())

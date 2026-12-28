@@ -209,7 +209,7 @@ impl Trace {
             },
         );
         if current.copy_only {
-            return source.reply("Trace: No extent was used.", super::feedback::RED);
+            return source.reply("Trace: No extent was used.", super::feedback::ERROR);
         }
         let mut masked = current.first;
         let mut same = if current.truncated {

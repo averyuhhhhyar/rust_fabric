@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: sk89q, WorldEdit team and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Piston's error and usage colors, kept as literal spans all the way to chat.
+//! RustEdit command feedback, usage, and diagnostic spans.
 use crate::{Error, Expected};
 use fabric::server::{
     chat::RichSpan,
@@ -8,12 +8,15 @@ use fabric::server::{
 };
 use std::panic::Location;
 
-pub(super) const AQUA: u32 = 0x55ffff;
+// Use semantic roles for command-owned spans. User-provided components,
+// hover contents and third-party Actor messages retain their own colors.
+pub(super) const PRIMARY: u32 = 0xff5555;
+pub(super) const ACCENT: u32 = 0xff8080;
+pub(super) const SOFT: u32 = 0xffb3b3;
+pub(super) const LINK: u32 = SOFT;
 pub(super) const GRAY: u32 = 0xaaaaaa;
-pub(super) const PURPLE: u32 = 0xff55ff;
-pub(super) const RED: u32 = 0xff5555;
-pub(super) const GOLD: u32 = 0xffaa00;
-pub(super) const YELLOW: u32 = 0xffff55;
+pub(super) const ERROR: u32 = 0xaa0000;
+pub(super) const WARNING: u32 = 0xffaa00;
 
 pub(super) fn span(text: &str, color: u32) -> Span<'_> {
     Span {
@@ -37,19 +40,19 @@ pub(super) fn usage_parts<'a>(mut text: &'a str, spans: &mut Vec<Span<'a>>) {
             if depth != 0
                 && let Some(name) = word.strip_suffix("...")
             {
-                spans.push(span(name, GOLD));
-                spans.push(span("...", YELLOW));
+                spans.push(span(name, ACCENT));
+                spans.push(span("...", SOFT));
             } else {
-                spans.push(span(word, GOLD));
+                spans.push(span(word, ACCENT));
             }
             text = &text[len..];
             continue;
         }
         let (part, rest) = text.split_at(1);
         let color = if part == " " && depth == 0 {
-            RED
+            ERROR
         } else {
-            YELLOW
+            SOFT
         };
         spans.push(span(part, color));
         match part {
@@ -64,16 +67,16 @@ pub(super) fn usage_parts<'a>(mut text: &'a str, spans: &mut Vec<Span<'a>>) {
 fn expected_parts<'a>(expected: &'a Expected, parts: &mut Vec<Span<'a>>) {
     let (words, separator, tint) = match expected {
         Expected::CommaSeparated(value) => {
-            parts.push(span("comma separated values of: ", RED));
-            parts.push(span(value, RED));
+            parts.push(span("comma separated values of: ", ERROR));
+            parts.push(span(value, ERROR));
             return;
         }
         Expected::Text(text) => {
-            parts.push(span(text, RED));
+            parts.push(span(text, ERROR));
             return;
         }
-        Expected::Choices(words) => (*words, span("|", YELLOW), GOLD),
-        Expected::Alternatives(words) => (*words, span(", or ", RED), RED),
+        Expected::Choices(words) => (*words, span("|", SOFT), ACCENT),
+        Expected::Alternatives(words) => (*words, span(", or ", ERROR), ERROR),
     };
     for (i, word) in words.iter().enumerate() {
         if i != 0 {
@@ -96,11 +99,7 @@ pub(super) fn exception(source: &mut Context, kind: &str, detail: &str) -> crate
 /// Only expose the Rust source name. A build path can contain private directories.
 fn origin(site: &Location<'_>) -> String {
     let file = site.file().rsplit(['/', '\\']).next().unwrap_or_default();
-    format!(
-        "WorldEdit (Rust) at {file}:{}:{}",
-        site.line(),
-        site.column()
-    )
+    format!("RustEdit at {file}:{}:{}", site.line(), site.column())
 }
 
 fn report_exception(
@@ -111,8 +110,8 @@ fn report_exception(
 ) -> fabric::Result<()> {
     let diagnostic = format!("java.lang.{kind}: {detail}");
     let hover = origin(site);
-    eprintln!("WorldEdit: {diagnostic}\n{hover}");
-    source.reply("Please report this error: [See console]", RED)?;
+    eprintln!("RustEdit: {diagnostic}\n{hover}");
+    source.reply("Please report this error: [See console]", ERROR)?;
     source.reply_rich(&[RichSpan::new(&diagnostic).hover(&hover, None)])
 }
 
@@ -129,48 +128,48 @@ pub(super) fn send_error(
         }
         Error::NumberExpected(input) => {
             return source.reply_styled(&[
-                span("Number expected; string \"", RED),
-                span(&input, RED),
-                span("\" given.", RED),
+                span("Number expected; string \"", ERROR),
+                span(&input, ERROR),
+                span("\" given.", ERROR),
             ]);
         }
         Error::BrushRadius(maximum) => {
             return source.reply_styled(&[
-                span("Maximum brush radius (in configuration): ", RED),
-                span(&maximum.to_string(), RED),
+                span("Maximum brush radius (in configuration): ", ERROR),
+                span(&maximum.to_string(), ERROR),
             ]);
         }
         Error::ChangeLimit(limit) => {
             if literal == "brush" {
-                return source.reply("Max blocks change limit reached.", RED);
+                return source.reply("Max blocks change limit reached.", ERROR);
             }
             return source.reply_styled(&[
-                span("Max blocks changed in an operation reached (", RED),
-                span(&limit.to_string(), RED),
-                span(").", RED),
+                span("Max blocks changed in an operation reached (", ERROR),
+                span(&limit.to_string(), ERROR),
+                span(").", ERROR),
             ]);
         }
-        Error::User(message) => return source.reply(&message, RED),
-        Error::Usage(message) => source.reply(&message, RED)?,
+        Error::User(message) => return source.reply(&message, ERROR),
+        Error::Usage(message) => source.reply(&message, ERROR)?,
         Error::InvalidFilename(name) => {
             return source.reply_styled(&[
-                span("Filename '", RED),
-                span(&name, RED),
-                span("' invalid: ", RED),
-                span("Invalid characters or extension missing", RED),
+                span("Filename '", ERROR),
+                span(&name, ERROR),
+                span("' invalid: ", ERROR),
+                span("Invalid characters or extension missing", ERROR),
             ]);
         }
         Error::InvalidSubcommand(name) => {
-            let mut parts = vec![span("Invalid sub-command '", RED)];
+            let mut parts = vec![span("Invalid sub-command '", ERROR)];
             if !name.is_empty() {
-                parts.push(span(&name, GOLD));
+                parts.push(span(&name, ACCENT));
             }
-            parts.push(span("'. Options: ", RED));
+            parts.push(span("'. Options: ", ERROR));
             for (index, option) in usage.trim_matches(['<', '>']).split('|').enumerate() {
                 if index != 0 {
-                    parts.push(span(", ", RED));
+                    parts.push(span(", ", ERROR));
                 }
-                parts.push(span(option, GOLD));
+                parts.push(span(option, ACCENT));
             }
             source.reply_styled(&parts)?;
         }
@@ -183,15 +182,15 @@ pub(super) fn send_error(
             } else {
                 format!("[-{name}]")
             };
-            let mut parts = vec![span("Flag ", RED)];
+            let mut parts = vec![span("Flag ", ERROR)];
             usage_parts(&flag, &mut parts);
-            parts.push(span(" has already been specified.", RED));
+            parts.push(span(" has already been specified.", ERROR));
             source.reply_styled(&parts)?;
         }
         Error::Missing(arg) => {
-            let mut parts = vec![span("Missing argument for ", RED)];
+            let mut parts = vec![span("Missing argument for ", ERROR)];
             usage_parts(arg, &mut parts);
-            parts.push(span(".", RED));
+            parts.push(span(".", ERROR));
             source.reply_styled(&parts)?;
         }
         Error::Invalid {
@@ -199,21 +198,21 @@ pub(super) fn send_error(
             reason,
             expected,
         } => {
-            let mut parts = vec![span("Invalid value for ", RED)];
+            let mut parts = vec![span("Invalid value for ", ERROR)];
             usage_parts(&arg, &mut parts);
             let why = format!(" ({reason})");
             if !reason.is_empty() {
-                parts.push(span(&why, RED));
+                parts.push(span(&why, ERROR));
             }
-            parts.push(span(", acceptable values are ", RED));
+            parts.push(span(", acceptable values are ", ERROR));
             expected_parts(&expected, &mut parts);
             source.reply_styled(&parts)?;
         }
     }
-    let mut parts = vec![span("Usage: ", RED), span("/", GOLD)];
+    let mut parts = vec![span("Usage: ", ERROR), span("/", ACCENT)];
     usage_parts(literal, &mut parts);
     if !usage.is_empty() {
-        parts.push(span(" ", RED));
+        parts.push(span(" ", ERROR));
         usage_parts(usage, &mut parts);
     }
     source.reply_styled(&parts)
@@ -224,12 +223,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ordinary_feedback_and_failures_have_distinct_styles() {
+        assert_eq!(span("ok", PRIMARY).color, Some(0xff5555));
+        assert_eq!(span("error", ERROR).color, Some(0xaa0000));
+        assert_eq!(
+            rich("warning", WARNING).bold(),
+            RichSpan::new("warning").color(0xffaa00).bold()
+        );
+    }
+
+    #[test]
     fn diagnostic_hover_identifies_only_the_rust_source() {
         let marker = Location::caller();
         assert_eq!(
             origin(marker),
             format!(
-                "WorldEdit (Rust) at feedback.rs:{}:{}",
+                "RustEdit at feedback.rs:{}:{}",
                 marker.line(),
                 marker.column()
             )
@@ -243,16 +252,16 @@ mod tests {
         assert_eq!(
             parts,
             [
-                span("<", YELLOW),
-                span("load", GOLD),
-                span("|", YELLOW),
-                span("list", GOLD),
-                span(">", YELLOW),
-                span(" ", RED),
-                span("[", YELLOW),
-                span("input", GOLD),
-                span("...", YELLOW),
-                span("]", YELLOW),
+                span("<", SOFT),
+                span("load", ACCENT),
+                span("|", SOFT),
+                span("list", ACCENT),
+                span(">", SOFT),
+                span(" ", ERROR),
+                span("[", SOFT),
+                span("input", ACCENT),
+                span("...", SOFT),
+                span("]", SOFT),
             ]
         );
     }
@@ -265,8 +274,8 @@ mod tests {
         assert_eq!(
             parts,
             [
-                span("comma separated values of: ", RED),
-                span("direction", RED)
+                span("comma separated values of: ", ERROR),
+                span("direction", ERROR)
             ]
         );
         parts.clear();
@@ -274,7 +283,7 @@ mod tests {
         expected_parts(&choices, &mut parts);
         assert_eq!(
             parts,
-            [span("here", GOLD), span("|", YELLOW), span("world", GOLD)]
+            [span("here", ACCENT), span("|", SOFT), span("world", ACCENT)]
         );
         let mut parts = Vec::new();
         let alternatives = Expected::Alternatives(&["direction", "vector"]);
@@ -282,9 +291,9 @@ mod tests {
         assert_eq!(
             parts,
             [
-                span("direction", RED),
-                span(", or ", RED),
-                span("vector", RED)
+                span("direction", ERROR),
+                span(", or ", ERROR),
+                span("vector", ERROR)
             ]
         );
     }
@@ -293,8 +302,8 @@ mod tests {
     fn usage_flag_arguments_keep_the_nested_delimiters_yellow() {
         let mut parts = Vec::new();
         usage_parts("[-be] [-m <mask>]", &mut parts);
-        assert_eq!(parts[3], span(" ", RED));
-        assert_eq!(parts[6], span(" ", YELLOW));
-        assert_eq!(parts[8], span("mask", GOLD));
+        assert_eq!(parts[3], span(" ", ERROR));
+        assert_eq!(parts[6], span(" ", SOFT));
+        assert_eq!(parts[8], span("mask", ACCENT));
     }
 }

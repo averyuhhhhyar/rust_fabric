@@ -5,7 +5,7 @@
 use super::{Call, Point, Result};
 use crate::{
     Error,
-    command::feedback::{PURPLE, rich},
+    command::feedback::{PRIMARY, rich},
     function::{Pattern, split_state},
 };
 use fabric::server::{blocks::StateId, chat::RichSpan};
@@ -31,8 +31,8 @@ impl Replacer {
             let translation = format!("block.{}", key.replace([':', '/'], "."));
             *self = Self::Picked(state, batch.entities.get(0).cloned());
             call.source.reply_rich(&[
-                rich("Replacer tool switched to: ", PURPLE),
-                RichSpan::translatable(&translation).color(PURPLE),
+                rich("Replacer tool switched to: ", PRIMARY),
+                RichSpan::translatable(&translation).color(PRIMARY),
             ])?;
             return Ok(true);
         }

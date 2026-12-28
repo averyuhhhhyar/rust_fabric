@@ -123,7 +123,7 @@ pub(crate) fn install() {
             .requires(permission)
             .complete(completion::complete);
         if let Err(error) = commands::register(command) {
-            eprintln!("WorldEdit command registration failed: {error}");
+            eprintln!("RustEdit command registration failed: {error}");
         }
     }
 }
@@ -144,7 +144,7 @@ fn execute(source: &mut Context, literal: &str, input: &str) -> fabric::Result<i
         })? {
             return Ok(result);
         }
-        source.reply(NEED_WORLD, feedback::RED)?;
+        source.reply(NEED_WORLD, feedback::ERROR)?;
         return Ok(0);
     }
     execute_in(source, literal, input, player, false)
@@ -163,10 +163,10 @@ fn limit(call: &mut Call, args: &mut Arguments) -> Result<()> {
         && limit > max
         && !call.source.has_permission("worldedit:limit.unrestricted")?
     {
-        ("Your maximum allowable limit is ", max, feedback::RED)
+        ("Your maximum allowable limit is ", max, feedback::ERROR)
     } else {
         local_session::SessionLimit::Blocks.store(call.source, call.state, limit)?;
-        ("Block change limit set to ", limit, feedback::PURPLE)
+        ("Block change limit set to ", limit, feedback::PRIMARY)
     };
     call.source.reply_styled(&[
         feedback::span(prefix, color),
@@ -191,7 +191,7 @@ fn execute_in(
     if overridden && !spec.permitted(source)? {
         source.reply(
             "You are not permitted to do that. Are you in the right mode?",
-            feedback::RED,
+            feedback::ERROR,
         )?;
         return Ok(0);
     }
@@ -206,11 +206,11 @@ fn execute_in(
             Err(err) => {
                 const PREFIX: &str = "Argument parsing failed: ";
                 if let Some(units) = err.surrogate_message(PREFIX) {
-                    source.reply_utf16(&units, feedback::RED)?;
+                    source.reply_utf16(&units, feedback::ERROR)?;
                 } else {
                     source.reply_styled(&[
-                        feedback::span(PREFIX, feedback::RED),
-                        feedback::span(&err.to_string(), feedback::RED),
+                        feedback::span(PREFIX, feedback::ERROR),
+                        feedback::span(&err.to_string(), feedback::ERROR),
                     ])?;
                 }
                 return Ok(0);
@@ -245,7 +245,7 @@ fn execute_in(
         if !next.permitted(source)? {
             source.reply(
                 "You are not permitted to do that. Are you in the right mode?",
-                feedback::RED,
+                feedback::ERROR,
             )?;
             return Ok(0);
         }
@@ -261,7 +261,7 @@ fn execute_in(
     };
     let session = local_session::for_actor(player.clone().unwrap_or_default());
     let Ok(mut actor) = session.try_borrow_mut() else {
-        source.reply("An operation is already in progress.", feedback::RED)?;
+        source.reply("An operation is already in progress.", feedback::ERROR)?;
         return Ok(0);
     };
     let (state, wands) = actor.in_world(dimension);
@@ -386,7 +386,7 @@ struct Call<'a, 'env, 'local> {
 
 impl Call<'_, '_, '_> {
     fn info(&mut self, text: impl AsRef<str>) -> Result<()> {
-        self.source.reply(text.as_ref(), feedback::PURPLE)?;
+        self.source.reply(text.as_ref(), feedback::PRIMARY)?;
         Ok(())
     }
     fn check_radius(&mut self, radius: impl Into<f64>) -> Result<()> {

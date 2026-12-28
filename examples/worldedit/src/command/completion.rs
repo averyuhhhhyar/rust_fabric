@@ -657,16 +657,10 @@ fn choices(
     }
     Ok(match spec.literals[0] {
         "load" | "delete" if spec.usage.contains("<schematic>") => schematic::suggest(source, last),
-        "/drawsel" | "/fast" | "/" if preceding.is_empty() => {
-            literals(super::performance::STATES, last)
-        }
+        "/drawsel" | "/" if preceding.is_empty() => literals(super::performance::STATES, last),
         "trace" | "/watchdog" if preceding.is_empty() => {
             literals(super::trace::MODES.iter().copied(), last)
         }
-        "/reorder" if preceding.is_empty() => literals(
-            crate::edit_session::reorder::Reorder::NAMES.iter().copied(),
-            last,
-        ),
         "/perf" => {
             let mut words = preceding.iter().filter(|word| word.text != "-h");
             match (words.next(), words.next()) {
@@ -809,13 +803,6 @@ mod tests {
             assert!(selectors(input, true).is_empty());
             assert!(selectors(input, false).is_empty());
         }
-        assert_eq!(
-            literals(
-                crate::edit_session::reorder::Reorder::NAMES.iter().copied(),
-                "faſ"
-            ),
-            ["fast"]
-        );
         assert_eq!(
             literals(super::super::trace::MODES.iter().copied(), "ı"),
             ["inactive"]

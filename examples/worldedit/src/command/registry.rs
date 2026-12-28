@@ -5,7 +5,7 @@
 use super::{
     Arguments, Call,
     feature::Kind,
-    feedback::{PURPLE, rich},
+    feedback::{PRIMARY, rich},
     pagination::Page,
 };
 use crate::{Error, Result};
@@ -122,7 +122,7 @@ impl<'q> Query<'q> {
         let command = format!("//registry {} -p %page% {}", self.registry, self.text);
         let mut keys = keys.lines();
         let rows = ids.iter().map(|id| {
-            let span = rich(id, PURPLE).click(Click::Copy(id));
+            let span = rich(id, PRIMARY).click(Click::Copy(id));
             [if let Some(key) = keys.next() {
                 span.hover_translatable(key)
             } else {

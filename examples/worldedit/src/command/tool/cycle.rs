@@ -5,7 +5,7 @@
 use super::{Call, Point, Result, Tool};
 use crate::{
     Error,
-    command::feedback::{PURPLE, span},
+    command::feedback::{PRIMARY, span},
     function::split_state,
 };
 use fabric::{
@@ -169,9 +169,9 @@ pub(super) fn cycle(
     *selected = Some(property.name.clone());
     if !forward {
         call.source.reply_styled(&[
-            span("Now cycling ", PURPLE),
-            span(&property.name, PURPLE),
-            span(".", PURPLE),
+            span("Now cycling ", PRIMARY),
+            span(&property.name, PRIMARY),
+            span(".", PRIMARY),
         ])?;
         return Ok(true);
     }
@@ -179,11 +179,11 @@ pub(super) fn cycle(
     let next = call.block(&updated)?;
     match call.edit(|edit| edit.set_full(p, next, Some(state), batch.entities.get(0))) {
         Ok(_) => call.source.reply_styled(&[
-            span("Value of ", PURPLE),
-            span(&property.name, PURPLE),
-            span(" is now ", PURPLE),
-            span(&value, PURPLE),
-            span(".", PURPLE),
+            span("Value of ", PRIMARY),
+            span(&property.name, PRIMARY),
+            span(" is now ", PRIMARY),
+            span(&value, PRIMARY),
+            span(".", PRIMARY),
         ])?,
         Err(Error::ChangeLimit(_)) => {
             return Err(Error::message("Max blocks change limit reached."));

@@ -8,7 +8,7 @@ mod time;
 use super::{
     Arguments, Call,
     arguments::integer,
-    feedback::{GOLD, PURPLE, rich},
+    feedback::{ACCENT, PRIMARY, rich},
     pagination::Page,
 };
 use crate::{
@@ -34,7 +34,7 @@ struct Repository {
 }
 
 fn io_error(error: std::io::Error) -> Error {
-    eprintln!("WorldEdit snapshot read failed: {error}");
+    eprintln!("RustEdit snapshot read failed: {error}");
     Error::message(UNAVAILABLE)
 }
 
@@ -50,7 +50,7 @@ impl Repository {
         let database = std::fs::create_dir_all(&options.snapshot_dir)
             .and_then(|()| FileSystemSnapshotDatabase::new(&options.snapshot_dir))
             .map_err(|err| {
-                eprintln!("WorldEdit could not open snapshot database: {err}");
+                eprintln!("RustEdit could not open snapshot database: {err}");
                 Error::message(UNCONFIGURED)
             })?;
         let current = call.source.dimension()?;
@@ -111,8 +111,8 @@ pub(super) fn list(call: &mut Call, args: &mut Arguments) -> Result<()> {
         .collect::<Vec<_>>();
     let rows = selected.iter().map(|(n, name, command)| {
         [
-            rich(n, GOLD),
-            rich(name, PURPLE)
+            rich(n, ACCENT),
+            rich(name, PRIMARY)
                 .hover("Click to use", None)
                 .click(Click::Run(command)),
         ]
@@ -245,7 +245,7 @@ pub(super) fn restore(call: &mut Call, args: &mut Arguments) -> Result<()> {
     if let Some(message) = summary.last_error {
         call.source.reply(
             "Errors prevented any blocks from being restored.",
-            super::feedback::RED,
+            super::feedback::ERROR,
         )?;
         return Err(Error::message(format!("Last error: {message}")));
     }

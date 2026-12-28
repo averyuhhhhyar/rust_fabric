@@ -7,7 +7,7 @@ pub(super) mod snow;
 use super::{
     Arguments, Call,
     arguments::double,
-    feedback::{PURPLE, span},
+    feedback::{PRIMARY, span},
     nearby::height,
 };
 use crate::{
@@ -149,7 +149,7 @@ pub(super) fn run(call: &mut Call, args: &mut Arguments) -> Result<()> {
         })
     })?;
     call.source
-        .reply_styled(&[span(&count.to_string(), PURPLE), span(message, PURPLE)])?;
+        .reply_styled(&[span(&count.to_string(), PRIMARY), span(message, PRIMARY)])?;
     Ok(())
 }
 
