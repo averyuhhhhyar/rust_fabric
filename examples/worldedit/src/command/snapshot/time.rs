@@ -19,6 +19,10 @@ fn boundary(java: &mut Java, timezone: &str, query: &str) -> fabric::Result<Stri
 pub(super) struct Timestamp(i128);
 
 impl Timestamp {
+    pub(super) fn seconds(self) -> Result<i64> {
+        i64::try_from(self.0.div_euclid(1_000_000_000)).map_err(|_| malformed())
+    }
+
     // Refuse out-of-range dates rather than changing the requested
     // predicate through an overflowing signed Anvil timestamp.
     pub(super) fn epoch_seconds(self) -> Result<i32> {

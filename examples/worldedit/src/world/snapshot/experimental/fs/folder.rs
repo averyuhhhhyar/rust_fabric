@@ -133,6 +133,7 @@ pub(super) fn valid_component(name: &str) -> bool {
 
 enum Storage {
     Directory(Dir),
+    Legacy(Dir),
     Packed(Box<Archive>),
 }
 
@@ -143,9 +144,26 @@ impl Folder {
         Self(Storage::Directory(dir))
     }
 
+    pub fn legacy_directory(dir: Dir) -> Self {
+        Self(Storage::Legacy(dir))
+    }
+
+    pub fn legacy_archive(
+        file: File,
+        world: &str,
+        modified: SystemTime,
+    ) -> io::Result<Option<Self>> {
+        let mut zip = Archive::open(Box::new(BufReader::new(file)), "", modified, true)?;
+        if !zip.is_dir(world) {
+            return Ok(None);
+        }
+        zip.prefix = format!("{world}/");
+        Ok(Some(Self(Storage::Packed(Box::new(zip)))))
+    }
+
     pub fn modified(&mut self) -> io::Result<SnapshotDate> {
         match &mut self.0 {
-            Storage::Directory(dir) => Ok(SnapshotDate::Modified(
+            Storage::Directory(dir) | Storage::Legacy(dir) => Ok(SnapshotDate::Modified(
                 dir.dir_metadata()?.modified()?.into_std(),
             )),
             Storage::Packed(zip) => zip.modified(),
@@ -154,7 +172,7 @@ impl Folder {
 
     pub fn entries(&self) -> io::Result<Vec<String>> {
         match &self.0 {
-            Storage::Directory(dir) => {
+            Storage::Directory(dir) | Storage::Legacy(dir) => {
                 let mut names = vec![];
                 for entry in dir.entries()? {
                     let entry = entry?;
@@ -175,6 +193,7 @@ impl Folder {
     pub fn is_dir(&self, path: &str) -> bool {
         match &self.0 {
             Storage::Directory(dir) => dir.is_dir(path),
+            Storage::Legacy(dir) => dir.symlink_metadata(path).is_ok_and(|m| m.is_dir()),
             Storage::Packed(zip) => zip.is_dir(path),
         }
     }
@@ -182,6 +201,16 @@ impl Folder {
     pub fn is_file(&self, path: &str) -> bool {
         match &self.0 {
             Storage::Directory(dir) => dir.is_file(path),
+            Storage::Legacy(dir) => {
+                // Only relative region or classic chunk paths produced by
+                // ChunkStore. Keep links out even within a trusted backup.
+                let path = std::path::Path::new(path);
+                path.ancestors()
+                    .skip(1)
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .all(|parent| dir.symlink_metadata(parent).is_ok_and(|m| m.is_dir()))
+                    && dir.symlink_metadata(path).is_ok_and(|m| m.is_file())
+            }
             Storage::Packed(zip) => zip
                 .files
                 .index_for_name(&format!("{}{path}", zip.prefix))
@@ -203,7 +232,7 @@ impl Folder {
                 let input = Box::new(BufReader::new(file));
                 Storage::Packed(Box::new(Archive::open(input, name, modified, false)?))
             }
-            Storage::Directory(_) => return Ok(None),
+            Storage::Directory(_) | Storage::Legacy(_) => return Ok(None),
             Storage::Packed(zip) => {
                 let Some(zip) = zip.descend(name)? else {
                     return Ok(None);
@@ -219,7 +248,9 @@ impl Folder {
             return Ok(None);
         }
         let stream = match &mut self.0 {
-            Storage::Directory(dir) => Stream::File(dir.open(path)?.into_std()),
+            Storage::Directory(dir) | Storage::Legacy(dir) => {
+                Stream::File(dir.open(path)?.into_std())
+            }
             Storage::Packed(zip) => {
                 let entry = zip.files.by_name(&format!("{}{path}", zip.prefix))?;
                 if !entry.is_file() {

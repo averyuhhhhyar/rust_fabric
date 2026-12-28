@@ -174,3 +174,82 @@ fn corrupt_region_entries_fail_before_returning_any_nbt() {
         assert!(snapshot.chunk_nbt(31, 1).is_err());
     }
 }
+
+#[test]
+fn legacy_snapshot_reopens_exact_names_and_world_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let nested = root.join("world/backup");
+    fs::create_dir_all(nested.join("region")).unwrap();
+    let db = FileSystemSnapshotDatabase::new(root).unwrap();
+    assert!(
+        db.legacy_snapshot("world/backup", "world")
+            .unwrap()
+            .is_none()
+    );
+    fs::write(nested.join("level.dat"), []).unwrap();
+    let data = region(2, ROOT);
+    fs::write(nested.join("region/r.0.0.mca"), &data).unwrap();
+    let archive = archive(&[
+        ("wrong/region/r.0.0.mca", b"bad"),
+        ("world/level.dat", b""),
+        ("world/region/r.0.0.mcr", &data),
+        ("world/DIM-1/region/r.1.0.mca", &data),
+    ]);
+    fs::write(root.join("world.ZIP"), &archive).unwrap();
+    for id in ["world.ZIP", "world/backup"] {
+        let mut backup = db.legacy_snapshot(id, "world").unwrap().unwrap();
+        assert_eq!(backup.info().id, id);
+        assert_eq!(backup.chunk_nbt(31, 1).unwrap().unwrap(), ROOT);
+        assert!(backup.chunk_nbt(63, 1).unwrap().is_none());
+    }
+    for id in [
+        "world/../world.ZIP",
+        "world.ZIP/world",
+        "world//backup",
+        "world/./backup",
+        "/world.ZIP",
+        "../world",
+        "world/backup/region",
+        "snapfs://world.ZIP",
+    ] {
+        assert!(db.legacy_snapshot(id, "world").unwrap().is_none(), "{id}");
+    }
+    for world in ["..", "other", "world/../world", "/world"] {
+        assert!(db.legacy_snapshot("world.ZIP", world).unwrap().is_none());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink("world.ZIP", root.join("linked.zip")).unwrap();
+        symlink("world", root.join("link")).unwrap();
+        for id in ["linked.zip", "link/backup"] {
+            assert!(db.legacy_snapshot(id, "world").unwrap().is_none());
+        }
+        symlink("r.0.0.mca", nested.join("region/r.1.0.mca")).unwrap();
+        assert!(
+            db.legacy_snapshot("world/backup", "world")
+                .unwrap()
+                .unwrap()
+                .chunk_nbt(63, 1)
+                .unwrap()
+                .is_none()
+        );
+    }
+    assert_eq!(fs::read(root.join("world.ZIP")).unwrap(), archive);
+}
+
+#[test]
+fn legacy_directory_does_not_probe_other_dimensions() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("backup");
+    fs::create_dir_all(root.join("DIM-1/region")).unwrap();
+    fs::create_dir_all(root.join("0/a")).unwrap();
+    fs::write(root.join("level.dat"), []).unwrap();
+    fs::write(root.join("DIM-1/region/r.0.0.mca"), region(2, ROOT)).unwrap();
+    fs::write(root.join("0/a/c.0.a.dat"), gzip(ROOT)).unwrap();
+    let db = FileSystemSnapshotDatabase::new(dir.path()).unwrap();
+    let mut backup = db.legacy_snapshot("backup", "world").unwrap().unwrap();
+    assert!(backup.chunk_nbt(31, 1).unwrap().is_none());
+    assert_eq!(backup.chunk_nbt(0, 10).unwrap().unwrap(), ROOT);
+}

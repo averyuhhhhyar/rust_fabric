@@ -13,6 +13,9 @@ use crate::{
 pub(super) struct Selection {
     generation: i64,
     choice: Choice,
+    // LegacySnapshotCommands uses its own LocalSession field. The configured
+    // repository is part of that choice, not supplied by the next command.
+    legacy: Option<(std::path::PathBuf, String)>,
 }
 
 #[derive(Default)]
@@ -35,6 +38,27 @@ pub(crate) fn id(key: &str) -> Option<String> {
         Choice::Command(info) => Some(info.id.clone()),
     })
     .flatten()
+}
+
+pub(crate) fn legacy_id(key: &str, root: &std::path::Path) -> Result<Option<String>> {
+    selection(key, |selected| match &selected.legacy {
+        None => Ok(None),
+        Some((base, id)) if base == root => Ok(Some(id.clone())),
+        Some(_) => Err(Error::message(
+            "That snapshot does not exist or is not available.",
+        )),
+    })
+    .ok_or_else(|| Error::message("The edit session has closed."))?
+}
+
+pub(crate) fn choose_legacy(key: &str, root: &std::path::Path, id: Option<String>) -> Result<()> {
+    SESSIONS.with_borrow(|all| {
+        let entry = all
+            .get(key)
+            .ok_or_else(|| Error::message("The edit session has closed."))?;
+        entry.policy.snapshot.borrow_mut().legacy = id.map(|id| (root.to_owned(), id));
+        Ok(())
+    })
 }
 
 pub(crate) fn choose(key: &str, info: Option<SnapshotInfo>) -> Result<()> {
@@ -165,6 +189,37 @@ mod tests {
         assert!(assign(key, false, b"other"));
         super::super::reorder(key, -1);
         assert_eq!(current(key, seen, &mut []), 0);
+        clear();
+    }
+}
+
+#[cfg(test)]
+mod legacy_tests {
+    use super::*;
+    use crate::local_session::{clear, for_actor};
+    use std::path::Path;
+
+    #[test]
+    fn selected_root_legacy_and_experimental_are_independent() {
+        clear();
+        let root = Path::new("backups");
+        assert!(legacy_id("p", root).is_err());
+        assert!(assign(b"p", false, b"experimental"));
+        let owner = for_actor("p".into());
+        let mut actor = owner.borrow_mut();
+        actor.in_world("a".into());
+        choose_legacy("p", root, Some("old".into())).unwrap();
+        let _other = for_actor("q".into());
+        assert_eq!(legacy_id("q", root).unwrap(), None);
+        actor.in_world("b".into());
+        assert!(legacy_id("p", Path::new("elsewhere")).is_err());
+        assert_eq!(legacy_id("p", root).unwrap().as_deref(), Some("old"));
+        assert_eq!(id("p").as_deref(), Some("experimental"));
+        choose("p", None).unwrap();
+        assert_eq!(legacy_id("p", root).unwrap().as_deref(), Some("old"));
+        choose_legacy("p", root, None).unwrap();
+        assert_eq!(legacy_id("p", root).unwrap(), None);
+        drop(actor);
         clear();
     }
 }

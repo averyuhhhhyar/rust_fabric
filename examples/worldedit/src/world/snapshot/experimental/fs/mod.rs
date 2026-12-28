@@ -104,6 +104,68 @@ impl FileSystemSnapshotDatabase {
         Ok(Some(folder))
     }
 
+    /// Legacy IDs are local names, never nested archive IDs. Scope ZIP
+    /// records to the selected world and ignore unrelated DIM* folders.
+    pub(crate) fn legacy_snapshot(&self, id: &str, world: &str) -> io::Result<Option<Snapshot>> {
+        if !valid_component(world) || world.contains(':') || id.len() > MAX_PATH || id.contains(':')
+        {
+            return Ok(None);
+        }
+        let mut dir = self.directory.try_clone()?;
+        let mut names = id.split('/').peekable();
+        while let Some(name) = names.next() {
+            if !valid_component(name) {
+                return Ok(None);
+            }
+            let metadata = match dir.symlink_metadata(name) {
+                Ok(meta) => meta,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(error),
+            };
+            if names.peek().is_some() {
+                if !metadata.is_dir() {
+                    return Ok(None);
+                }
+                dir = dir.open_dir(name)?;
+                continue;
+            }
+            let modified = metadata.modified()?.into_std();
+            let root = if metadata.is_dir() {
+                let child = dir.open_dir(name)?;
+                if !child
+                    .symlink_metadata("level.dat")
+                    .is_ok_and(|m| m.is_file())
+                {
+                    return Ok(None);
+                }
+                Folder::legacy_directory(child)
+            } else if metadata.is_file() && name.to_ascii_lowercase().ends_with(".zip") {
+                let file = dir.open(name)?.into_std();
+                let Some(zip) = Folder::legacy_archive(file, world, modified)? else {
+                    return Ok(None);
+                };
+                zip
+            } else {
+                return Ok(None);
+            };
+            let store = if root.is_dir("region") {
+                ChunkStore::Region("region/".into())
+            } else {
+                ChunkStore::Legacy
+            };
+            let info = SnapshotInfo {
+                id: id.to_owned(),
+                date: SnapshotDate::Modified(modified),
+            };
+            return Ok(Some(Snapshot {
+                info,
+                root,
+                chunks: Some(store),
+            }));
+        }
+        Ok(None)
+    }
+
     pub fn get_snapshot(&self, id: &str) -> io::Result<Option<Snapshot>> {
         let Some(parts) = components(id) else {
             return Ok(None);

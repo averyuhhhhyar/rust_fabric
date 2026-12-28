@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! SnapshotCommands. Only decoded, relative ids enter a session. Opening an
 //! archive or a region file is scoped to the command using it.
+mod legacy;
 mod query;
 mod time;
 
@@ -31,6 +32,7 @@ const UNAVAILABLE: &str = "That snapshot does not exist or is not available.";
 struct Repository {
     database: FileSystemSnapshotDatabase,
     world: String,
+    legacy: bool,
 }
 
 fn io_error(error: std::io::Error) -> Error {
@@ -42,17 +44,22 @@ impl Repository {
     fn open(call: &mut Call) -> Result<Self> {
         call.require_world()?;
         let options = settings::load(call.source)?;
-        if options.snapshot_dir.is_empty() || !options.experimental_snapshots {
+        if options.snapshot_dir.is_empty() {
             return Err(Error::message(UNCONFIGURED));
         }
         // This location comes only from the server owner's properties.
         // Snapshot names from commands are always resolved below that root.
-        let database = std::fs::create_dir_all(&options.snapshot_dir)
-            .and_then(|()| FileSystemSnapshotDatabase::new(&options.snapshot_dir))
-            .map_err(|err| {
-                eprintln!("RustEdit could not open snapshot database: {err}");
-                Error::message(UNCONFIGURED)
-            })?;
+        let legacy = !options.experimental_snapshots;
+        let database = if legacy {
+            legacy::open(&options.snapshot_dir)
+        } else {
+            std::fs::create_dir_all(&options.snapshot_dir)
+                .and_then(|()| FileSystemSnapshotDatabase::new(&options.snapshot_dir))
+        }
+        .map_err(|err| {
+            eprintln!("RustEdit could not open snapshot database: {err}");
+            Error::message(UNCONFIGURED)
+        })?;
         let current = call.source.dimension()?;
         let world = call
             .source
@@ -61,7 +68,11 @@ impl Repository {
             .find(|level| level.dimension == current)
             .ok_or_else(|| Error::message(super::NEED_WORLD))?
             .name;
-        Ok(Self { database, world })
+        Ok(Self {
+            database,
+            world,
+            legacy,
+        })
     }
 
     fn all(&self, call: &mut Call) -> Result<Vec<(Timestamp, SnapshotInfo)>> {
@@ -93,7 +104,14 @@ pub(super) fn list(call: &mut Call, args: &mut Arguments) -> Result<()> {
         .map_or(Ok(1), |s| integer(s, "[-p <page>]"))?;
     args.finish()?;
     let repo = Repository::open(call)?;
-    let entries = repo.all(call)?;
+    let entries = if repo.legacy {
+        legacy::list(&repo, call)?
+    } else {
+        repo.all(call)?
+            .into_iter()
+            .map(|(_, info)| info.id)
+            .collect()
+    };
     if entries.is_empty() {
         return Err(repo.none());
     }
@@ -101,7 +119,7 @@ pub(super) fn list(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let selected = page
         .range()
         .map(|index| {
-            let name = entries[index].1.id.as_str();
+            let name = entries[index].as_str();
             (
                 format!("{}. ", index + 1),
                 name,
@@ -150,6 +168,9 @@ pub(super) fn use_name(call: &mut Call, args: &mut Arguments) -> Result<()> {
     let name = args.required("<name>")?;
     args.finish()?;
     let repo = Repository::open(call)?;
+    if repo.legacy {
+        return legacy::use_name(&repo, call, name);
+    }
     if name.eq_ignore_ascii_case("latest") {
         if repo
             .database
@@ -178,6 +199,9 @@ pub(super) fn select(call: &mut Call, args: &mut Arguments) -> Result<()> {
             "Invalid index, must be greater than or equal to 1.",
         ));
     }
+    if repo.legacy {
+        return legacy::select(&repo, call, index as usize);
+    }
     let entries = repo.all(call)?;
     let total = entries.len();
     let (_, id) = entries
@@ -192,6 +216,9 @@ pub(super) fn by_date(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
     let (limit, display) = time::parse(call.source, raw, "<date>")?;
     let repo = Repository::open(call)?;
+    if repo.legacy {
+        return legacy::by_date(&repo, call, limit.seconds()?, &display);
+    }
     let mut entries = repo.all(call)?.into_iter();
     // Strict comparison. The after case traverses the list oldest first.
     let choice = match call.literal {
@@ -213,7 +240,9 @@ pub(super) fn restore(call: &mut Call, args: &mut Arguments) -> Result<()> {
     args.finish()?;
     let repo = Repository::open(call)?;
     let region = call.selection()?;
-    let mut snapshot = if let Some(name) = request {
+    let mut snapshot = if repo.legacy {
+        legacy::restore(&repo, call, request)?
+    } else if let Some(name) = request {
         repo.read(database_id(name)?)?
     } else if let Some(current) =
         crate::local_session::snapshot::id(&call.source.player_id()?.unwrap_or_default())

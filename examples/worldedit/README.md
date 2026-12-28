@@ -91,6 +91,10 @@ For Java callers with a world directory, `FileMcRegionChunkStore` reads `region/
 
 Java integrations can select the repository with `LocalConfiguration.initializeSnapshotConfiguration`. Pass an empty directory to clear it. Select the experimental database for the Rust-backed reader. Direct `FolderSnapshot` instances also use this reader for local directories. A caller that passes an already open JDK ZIP filesystem keeps its chosen folder and owns that mount unless it supplies a closing callback.
 
+For legacy commands, set `snapshots-experimental=false` and point `snapshots-dir` at an existing, trusted local backup directory without links. Use `/snap list`, `/snap sel 1`, `/snap use <name>`, `/snap before <date>` or `/snap after <date>` to choose a backup. Use `/snap use latest` to clear that choice. `//restore <name>` temporarily overrides it for the selected region. A changed backup root requires a fresh choice. The legacy command choice is separate from experimental and Java plugin selections.
+
+Directory backups need `level.dat`. In ZIP archives, keep the world's exact name as the top-level folder and use forward slashes. The reader checks `region/` or classic chunk paths there, with no fallback to another dimension or world. The legacy index checks up to 65,536 directory entries and transfers up to 16 MiB of metadata.
+
 The older `SnapshotRepository` retains WorldEdit's pluggable date parsers, including the zero-based month in its Calendar parser. It rejects absolute snapshot names, parent traversal and symbolic links. TAR files require optional TrueZIP support and cannot be opened.
 
 Use `Snapshot.getChunkTag` to inspect raw data or `Snapshot.getChunk` to resolve block states through the active platform's registries. For old worlds, conversion calls the platform's data fixer when available. Without one, the JVM adapter supports pre-region chunks, legacy Anvil and the 1.13, 1.16 and 1.18 section layouts. Rust decodes the packed indices and legacy nibbles in bulk. The compatibility stream API preserves the root name and lets Minecraft decode one compound at a time under a separate 64 MiB allocation budget.
