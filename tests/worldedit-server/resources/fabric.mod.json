@@ -22,7 +22,6 @@
     "rustfabric-worldedit-tests.mixins.json"
   ],
   "depends": {
-    "worldedit": "*",
     "minecraft": "26.4.1",
     "fabric-api": "*"
   }

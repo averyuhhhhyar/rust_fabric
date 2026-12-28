@@ -244,6 +244,29 @@ def probe(scope, handler, path, flag=""):
     return raw
 
 
+# These deprecated roots were removed. The corresponding /tool commands
+# remain supported and must still be exercised, including all their aliases.
+DEPRECATED = {
+    "//fast",
+    "//reorder",
+    "/none",
+    "/selwand",
+    "//selwand",
+    "/navwand",
+    "//navwand",
+    "/info",
+    "/tree",
+    "/repl",
+    "/cycler",
+    "/floodfill",
+    "/flood",
+    "/deltree",
+    "/farwand",
+    "/lrbuild",
+    "//lrbuild",
+}
+
+
 # Omit whole handlers, including their aliases, flags and setup commands.
 CORE_OMISSIONS = {
     ".s",
@@ -268,12 +291,27 @@ def plan(catalog, *, scope="full"):
     paths = [path for command in commands for path in command.paths]
     if len(set(paths)) != len(paths) or not paths:
         raise ValueError("Duplicate command registration or empty catalog")
+    removed = DEPRECATED.intersection(paths)
+    if removed:
+        kept = []
+        for command in commands:
+            affected = removed.intersection(command.paths)
+            if not affected:
+                kept.append(command)
+            elif len(affected) != len(command.paths):
+                raise ValueError(
+                    f"Mixed supported and deprecated aliases for {command.key}"
+                )
+        if not kept:
+            raise ValueError("No supported commands in the catalog")
+        commands = kept
     scripts = {}
     result = {
         "catalog": hashlib.sha256(catalog).hexdigest(),
         "handlers": len(commands),
-        "paths": len(paths),
+        "paths": len(paths) - len(removed),
         "suites": {},
+        "deprecated": sorted(removed),
     }
     if scope == "core-edits":
         kept = [c for c in commands if c.key not in CORE_OMISSIONS]

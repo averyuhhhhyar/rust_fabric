@@ -384,16 +384,33 @@ class Comparison(unittest.TestCase):
         self.assertEqual(compare([expected], [actual])["counts"], {"outcome": 1})
 
     def test_require_pinned_baseline_and_matched_environments(self):
-        plan = {"jar": REFERENCE, "script": "abc"}
-        env = {"versions": {"minecraft": "26.4.1"}, "seed": 1}
+        plan = {"jar": REFERENCE, "script": "abc", "version": "stock"}
+        env = {"versions": {"minecraft": "26.4.1", "worldedit": "stock"}, "seed": 1}
         ref = plan, env, []
-        compatible(ref, (dict(plan, jar="candidate"), env, []))
+        candidate = dict(plan, jar="candidate", version="product")
+        run = dict(env, versions={"minecraft": "26.4.1", "rustedit": "product"})
+        compatible(ref, (candidate, run, []))
+        for ids in [
+            {},
+            {"worldedit": "product"},
+            {"rustedit": "other"},
+            {"rustedit": "product", "worldedit": "stock"},
+        ]:
+            with self.subTest(versions=ids), self.assertRaises(ValueError):
+                compatible(
+                    ref,
+                    (candidate, dict(run, versions={"minecraft": "26.4.1", **ids}), []),
+                )
         for bad in [
-            (dict(plan, script="other"), env, []),
-            (dict(plan, selection_packets=True), env, []),
-            (dict(plan, shared_server_cache=True), env, []),
-            (plan, dict(env, seed=2), []),
-            (plan, dict(env, versions={"minecraft": "other"}), []),
+            (dict(candidate, script="other"), run, []),
+            (dict(candidate, selection_packets=True), run, []),
+            (dict(candidate, shared_server_cache=True), run, []),
+            (candidate, dict(run, seed=2), []),
+            (
+                candidate,
+                dict(run, versions=dict(run["versions"], minecraft="other")),
+                [],
+            ),
         ]:
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 compatible(ref, bad)
@@ -421,7 +438,7 @@ class Comparison(unittest.TestCase):
                 "record": "environment",
                 "schema": 1,
                 "host": "dedicated",
-                "versions": {"worldedit": "test"},
+                "versions": {"rustedit": "test"},
             }
             trace = folder / "trace.jsonl"
             complete = folder / "complete.json"

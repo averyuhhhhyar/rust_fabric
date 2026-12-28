@@ -405,7 +405,7 @@ final class BrushHistoryLive {
             // accepts negotiated, non-negative protocol versions.
             if (version >= 0) session.setCUIVersion(7);
             session.setCUISupport(true);
-            server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "//fast on");
+            session.setFastMode(true);
             test.assertTrue(session.getSideEffectSet() == SideEffectSet.none()
                     && !session.hasFastMode(), "Hidden network and POI effects must remain active");
             var onServer = server.getCommands();
@@ -415,7 +415,7 @@ final class BrushHistoryLive {
                     "A command-derived set must have stable, distinct identity");
             onServer.performPrefixedCommand(player.createCommandSourceStack(), "//perf lighting off");
             test.assertTrue(session.getSideEffectSet() == derived, "No-op replaced the immutable set");
-            onServer.performPrefixedCommand(player.createCommandSourceStack(), "//fast on");
+            session.setFastMode(true);
             test.assertTrue(session.getSideEffectSet() == SideEffectSet.none(), "Missed same-bit preset");
             var custom = SideEffectSet.none().with(SideEffect.LIGHTING, SideEffect.State.DELAYED);
             session.setSideEffectSet(custom);
@@ -483,8 +483,11 @@ final class BrushHistoryLive {
             session.clearHistory();
             level.setBlockAndUpdate(at, Blocks.STONE.defaultBlockState());
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK));
-            run.accept("//reorder none");
-            test.assertTrue(session.getReorderMode() == EditSession.ReorderMode.NONE, "Missed command mode");
+            run.accept("//sel cuboid");
+            EditingTest.batchNeighbors(test, run, at, session);
+            session.clearHistory();
+            session.setReorderMode(EditSession.ReorderMode.NONE);
+            test.assertTrue(session.getReorderMode() == EditSession.ReorderMode.NONE, "Missed API mode");
             session.setReorderMode(EditSession.ReorderMode.MULTI_STAGE);
             dimensions(test, actor, player, session);
             var requested = session.getSideEffectSet();
@@ -503,7 +506,7 @@ final class BrushHistoryLive {
             test.assertTrue(original.isQueueEnabled(), "Brush did not inherit the API reorder mode");
             test.assertTrue(original.getSideEffectApplier() == requested, "Brush lost the session effects");
             session.setFastMode(false);
-            run.accept("//reorder fast");
+            session.setReorderMode(EditSession.ReorderMode.FAST);
             test.assertTrue(session.getReorderMode() == EditSession.ReorderMode.FAST, "Mode change was stale");
 
             run.accept("//sel cuboid");
@@ -588,7 +591,7 @@ final class BrushHistoryLive {
         System.out.println("RF_SNAPSHOT_POLICY snapshot identity, dimensions, busy guard and retirement OK");
         System.out.println("RF_TIMEZONE command, API, daylight saving, dimensions and retirement OK");
         System.out.println("RF_LIMITS command, API, permission cap, dimensions and reset OK");
-        System.out.println("RF_EFFECTS fast, perf, brush and CUI across dimensions OK");
+        System.out.println("RF_EFFECTS API fast mode, perf, brush and CUI across dimensions OK");
         System.out.println("RF_REORDER command and brush share mode, nested write rejected, retirement OK");
         System.out.println("RF_HISTORY brush and native undo, console ownership, API identity, branch and retirement OK");
     }

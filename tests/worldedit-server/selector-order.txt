@@ -23,7 +23,7 @@
 //pos2 34,113,33
 //size
 //world world_minecraft:the_nether
-//fast off
+//perf on
 //world
 //size
 
@@ -136,7 +136,7 @@ other //world
 //pos2 34,113,33
 //size
 //world world_minecraft:the_nether
-//fast off
+//perf on
 //world
 //size
 //world world_minecraft:the_nether
@@ -158,7 +158,7 @@ other //world
 //pos2 34,113,33
 //size
 //world world_minecraft:the_nether
-//fast off
+//perf on
 //world
 //size
 //world world_minecraft:the_nether

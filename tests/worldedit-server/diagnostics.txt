@@ -1,0 +1,40 @@
+[diagnostic masks]
+//pos1 29,160,30
+//pos2 34,160,30
+//count $plains
+//count $PLAINS
+//count %100
+//count %101
+//count %0
+//count %-1
+//count =1
+//count =
+//count air
+
+[diagnostic ellipsoid]
+/setblock 30 160 30 stone
+//sel ellipsoid
+//pos1 30,160,30
+//pos2 32,160,30
+//pos2 30,160,32
+//pos2 30,162,30
+//count stone
+//move -b 1 east
+//count stone
+//move 1 east
+//undo
+//count stone
+
+[diagnostic convex]
+/setblock 30 160 30 stone
+//sel convex
+//pos1 30,160,30
+//pos2 32,160,30
+//pos2 30,160,32
+//pos2 30,162,30
+//count stone
+//move -b 1 east
+//count stone
+//move 1 east
+//undo
+//count stone

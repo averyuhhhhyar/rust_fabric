@@ -42,6 +42,32 @@ class Matrix(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, "without RUST_FABRIC_WE_HELP_METADATA"):
             generate(self.catalog, self.folder)
 
+    def test_skip_only_the_deprecated_roots(self):
+        stock = [
+            command("/fast"),
+            command("selwand", "/selwand"),
+            command("floodfill", "flood"),
+            command(
+                "tool",
+                parts=[subcommands(command("selwand"), command("floodfill", "flood"))],
+            ),
+            command("/perf"),
+        ]
+        data, scripts = plan(json.dumps(stock).encode())
+        self.assertEqual(
+            data["deprecated"],
+            ["//fast", "//selwand", "/flood", "/floodfill", "/selwand"],
+        )
+        self.assertEqual((data["handlers"], data["paths"]), (3, 4))
+        commands = scripts["alias"].decode().splitlines()
+        self.assertIn("/tool flood stone 2", commands)
+        self.assertIn("/tool selwand", commands)
+        self.assertIn("//perf", commands)
+        for path in data["deprecated"]:
+            self.assertFalse(any(line.split(" ")[0] == path for line in commands))
+        with self.assertRaisesRegex(ValueError, "Mixed supported"):
+            plan(json.dumps([command("tree", "other")]).encode())
+
     def test_required_parent_and_optional_parent(self):
         brush = command(
             "brush",

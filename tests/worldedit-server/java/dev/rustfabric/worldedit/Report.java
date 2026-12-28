@@ -24,8 +24,14 @@ final class Report implements AutoCloseable {
             throw new UncheckedIOException(e);
         }
         var versions = new LinkedHashMap<String, String>();
-        for (String id : List.of("minecraft", "fabricloader", "fabric-api", "worldedit")) {
-            var mod = FabricLoader.getInstance().getModContainer(id).orElseThrow();
+        var loader = FabricLoader.getInstance();
+        boolean stock = loader.isModLoaded("worldedit");
+        if (stock == loader.isModLoaded("rustedit")) {
+            throw new IllegalStateException("Expected exactly one of WorldEdit and RustEdit");
+        }
+        for (String id : List.of("minecraft", "fabricloader", "fabric-api", stock ? "worldedit" : "rustedit")) {
+            var mod = loader.getModContainer(id).orElseThrow();
+            if (!id.equals(mod.getMetadata().getId())) throw new IllegalStateException("Wrong mod for " + id);
             versions.put(id, mod.getMetadata().getVersion().getFriendlyString());
         }
         append(Map.of("record", "environment", "schema", 1, "versions", versions, "host", host,

@@ -59,6 +59,23 @@ def validate_replacements(row):
             raise ValueError("Suggestion does not produce the recorded replacement")
 
 
+def editor(plan):
+    if "source_revision" in plan or plan.get("jar") == REFERENCE:
+        return "worldedit"
+    return "rustedit"
+
+
+def versions(plan, env):
+    expected = editor(plan)
+    actual = env["versions"]
+    if (
+        set(actual) & {"rustedit", "worldedit"} != {expected}
+        or actual[expected] != plan["version"]
+    ):
+        raise ValueError(f"Expected only {expected} at the recorded version")
+    return {k: v for k, v in actual.items() if k != expected}
+
+
 def load(folder):
     complete = json.loads((folder / "complete.json").read_text())
     if complete["files"] != {
@@ -75,12 +92,12 @@ def load(folder):
     if len(rows) < 3:
         raise ValueError(f"{folder} has no observations")
     env, *observations, end = rows
+    versions(plan, env)
     if (
         env["record"] != "environment"
         or env["schema"] != 1
         or plan["schema"] != 1
         or env["host"] != plan["host"]
-        or env["versions"]["worldedit"] != plan["version"]
         or end["record"] != "complete"
         or end["steps"] != len(observations)
         or end["timeouts"]
@@ -118,7 +135,7 @@ def compatible(stock, candidate, roundtrip=False, *, source_build=None):
     elif "source_revision" in plan or plan["jar"] != REFERENCE:
         raise ValueError("Use the pinned original WorldEdit release as the first run")
 
-    if "source_revision" in other:
+    if editor(other) != "rustedit":
         raise ValueError("Supply the source build as the first run")
 
     def inputs(plan, env):
@@ -135,8 +152,7 @@ def compatible(stock, candidate, roundtrip=False, *, source_build=None):
                 raise ValueError("--roundtrip needs an imported file and interop.txt")
             del settings["schematic"]
         server = {k: v for k, v in env.items() if k != "versions"}
-        versions = {k: v for k, v in env["versions"].items() if k != "worldedit"}
-        return {**settings, **server, **versions}
+        return {**settings, **server, **versions(plan, env)}
 
     left = inputs(plan, env)
     right = inputs(other, actual)
@@ -264,6 +280,7 @@ def probe_coverage(report, file, script):
         )
     coverage = {
         "suite": suite,
+        "deprecated": data["deprecated"],
         "handlers": len(groups),
         "matching_handlers": sum(
             group.isdisjoint(failures) for group in groups.values()

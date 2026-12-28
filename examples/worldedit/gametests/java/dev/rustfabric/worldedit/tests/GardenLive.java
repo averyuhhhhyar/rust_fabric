@@ -29,7 +29,7 @@ final class GardenLive {
         var oak = session.getTool(item);
         test.assertTrue(oak instanceof TreePlanter && oak.canUse(actor) && oak == session.getTool(item),
             "Tree tool was missing or unstable");
-        run.accept("/tree worldedit:pine");
+        run.accept("/tool tree worldedit:pine");
         var tool = session.getTool(item);
         test.assertTrue(tool instanceof TreePlanter && tool != oak && tool == session.getTool(item),
             "Tree command did not replace oak with pine");

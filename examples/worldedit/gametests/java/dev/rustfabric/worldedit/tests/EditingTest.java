@@ -2,6 +2,8 @@
 package dev.rustfabric.worldedit.tests;
 
 import com.mojang.brigadier.StringReader;
+import com.sk89q.worldedit.EditSession;
+import com.sk89q.worldedit.LocalSession;
 import java.util.ArrayList;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -60,6 +62,19 @@ public final class EditingTest {
         reader.skip();
         var direct = server.getCommands().parseBox().parse(reader, ParseContext.of(source))
             .unpack().getTopContext().copyFor(source);
+        var root = direct.getRootNode();
+        for (String name : new String[] {"rustedit", "re", "worldedit", "we", "/re", "/perf", "tool"}) {
+            test.assertTrue(root.getChild(name) != null, "Missing supported command " + name);
+        }
+        // Dispatcher literals omit only the leading chat slash.
+        for (String name : new String[] {"/fast", "/reorder", "none", "selwand", "/selwand",
+                "navwand", "/navwand", "info", "tree", "repl", "cycler", "floodfill", "flood",
+                "deltree", "farwand", "lrbuild", "/lrbuild"}) {
+            for (String prefix : new String[] {"", "worldedit:", "rustedit:"}) {
+                test.assertTrue(root.getChild(prefix + name) == null, "Deprecated command " + prefix + name);
+            }
+        }
+        System.out.println("RF_COMMAND_ROOTS retained tools and edit aliases, removed deprecated roots OK");
         direct.getCommand().run(direct);
         check(test, center, Blocks.OAK_LOG);
         run.accept("//undo");
@@ -113,7 +128,6 @@ public final class EditingTest {
         changeLimit(test, run, center.above(20));
         limitedLine(test, run, center.above(20));
         buriedTreasure(test, run, center);
-        batchNeighbors(test, run, center);
         fastNeighbors(test, run, center);
         run.accept("//world");
         System.out.println("worldedit:command-history-ok");
@@ -122,7 +136,10 @@ public final class EditingTest {
 
     // Keep the same low cell bits as the original five-block operation
     // at 30,160,30. The last survivor crosses the chunk edge at X=32.
-    private static void batchNeighbors(GameTestHelper test, Consumer<String> run, BlockPos origin) {
+    // A live player can still choose the ordering through the session API.
+    @SuppressWarnings("deprecation")
+    static void batchNeighbors(GameTestHelper test, Consumer<String> run, BlockPos origin, LocalSession session) {
+        var previous = session.getReorderMode();
         var level = test.getLevel();
         var first = new BlockPos((origin.getX() & ~63) + 30, 160, (origin.getZ() & ~63) + 30);
         var last = first.offset(4, 0, 0);
@@ -131,8 +148,9 @@ public final class EditingTest {
         try {
             run.accept("//pos1 " + first.getX() + ",160," + first.getZ());
             run.accept("//pos2 " + last.getX() + ",160," + last.getZ());
-            for (String mode : new String[] {"none", "multi"}) {
-                run.accept("//reorder " + mode);
+            for (var mode : new EditSession.ReorderMode[] {
+                    EditSession.ReorderMode.NONE, EditSession.ReorderMode.MULTI_STAGE}) {
+                session.setReorderMode(mode);
                 for (var pos : BlockPos.betweenClosed(first, last)) {
                     level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
                 }
@@ -147,7 +165,7 @@ public final class EditingTest {
             }
             // Redo must rebuild the batch in request order. Inserting its
             // physical output order a second time changes a collision chain.
-            run.accept("//reorder none");
+            session.setReorderMode(EditSession.ReorderMode.NONE);
             for (int x : new int[] {1, 3}) {
                 level.setBlockAndUpdate(first.offset(x, -1, 0), Blocks.STONE.defaultBlockState());
             }
@@ -189,7 +207,7 @@ public final class EditingTest {
             for (var pos : BlockPos.betweenClosed(first, last)) {
                 level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
             }
-            run.accept("//reorder fast");
+            session.setReorderMode(previous);
         }
     }
 
@@ -206,7 +224,6 @@ public final class EditingTest {
         }
         try {
             before.keySet().forEach(pos -> level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState()));
-            run.accept("//reorder fast");
             run.accept("//pos1 " + first.getX() + "," + first.getY() + "," + first.getZ());
             run.accept("//pos2 " + last.getX() + "," + last.getY() + "," + last.getZ());
             run.accept("//set glowstone");
@@ -538,7 +555,7 @@ public final class EditingTest {
         run.accept("//pos2 " + position);
         try {
             for (String setting : new String[] {"//perf neighbors on", "//perf neighbors off",
-                    "//perf -h neighbors on", "//perf -h neighbors on", "//fast on"}) {
+                    "//perf -h neighbors on", "//perf -h neighbors on", "//perf off"}) {
                 level.setBlockAndUpdate(power, Blocks.AIR.defaultBlockState());
                 level.setBlockAndUpdate(lamp, Blocks.REDSTONE_LAMP.defaultBlockState());
                 run.accept(setting);

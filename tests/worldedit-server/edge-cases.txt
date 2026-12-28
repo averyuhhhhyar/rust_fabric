@@ -92,7 +92,7 @@ click left 33 161 34 north
 click right 31 160 34 north
 //size
 //distr
-/none
+/tool unbind
 //sel
 click left 31 160 34 north
 click right 33 161 34 north

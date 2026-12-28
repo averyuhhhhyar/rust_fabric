@@ -1,5 +1,4 @@
 [torch and support]
-//reorder multi
 /setblock 32 161 35 cobblestone
 /setblock 31 161 35 wall_torch[facing=west]
 //pos1 31,161,35
@@ -12,7 +11,6 @@
 //redo
 
 [support and torch]
-//reorder multi
 /setblock 31 161 35 cobblestone
 /setblock 32 161 35 wall_torch[facing=east]
 //pos1 31,161,35
@@ -23,7 +21,6 @@
 //undo
 
 [bed and floor]
-//reorder multi
 /fill 31 160 35 32 160 35 cobblestone
 /setblock 31 161 35 red_bed[facing=east,part=foot] strict
 /setblock 32 161 35 red_bed[facing=east,part=head] strict
@@ -37,7 +34,6 @@
 //undo
 
 [duplicate cuboid surfaces]
-//reorder multi
 //pos1 31,161,35
 //pos2 33,163,37
 //faces stone
@@ -57,7 +53,6 @@
 //undo
 
 [replacing existing surface]
-//reorder multi
 //pos1 31,161,35
 //pos2 33,163,37
 /fill 31 161 35 33 163 37 stone
@@ -66,24 +61,21 @@
 //walls gold_block
 //undo
 
-[multi set 65536]
-//reorder multi
+[batch set 65536]
 //pos1 12,140,12
 //pos2 52,180,52
 //limit 65536
 //set stone
 //undo
 
-[multi set 65537]
-//reorder multi
+[batch set 65537]
 //pos1 12,140,12
 //pos2 52,180,52
 //limit 65537
 //set stone
 //undo
 
-[multi set 68921]
-//reorder multi
+[batch set 68921]
 //pos1 12,140,12
 //pos2 52,180,52
 //set stone
