@@ -89,6 +89,11 @@ fn block_methods(plan: &Plan) -> String {
     if !plan.includes("server.level") {
         return String::new();
     }
+    // Sparse entity reads and destruction return ordinary Java arrays.
+    // Only operations writing directly into a Rust buffer need outputInts.
+    let both_directions = plan.includes("server.snapshot_points_into")
+        || plan.includes("server.apply_into")
+        || plan.includes("server.apply_biomes");
     selected(
         include_str!("../../../../java/bridge/ServerBlocks.java.in"),
         |key| match key {
@@ -107,12 +112,14 @@ fn block_methods(plan: &Plan) -> String {
             }
             "server.block_updates" => plan.includes(key),
             "input" => {
-                plan.includes("server.snapshot_points_into")
+                both_directions
                     || plan.includes("server.destroy_blocks")
                     || plan.includes("server.snapshot_points_with_entities")
-                    || plan.includes("server.apply_into")
-                    || plan.includes("server.apply_biomes")
-                    || plan.includes("server.transfer_bytes")
+            }
+            "output" => {
+                both_directions
+                    || plan.includes("server.snapshot_into")
+                    || plan.includes("server.snapshot_biomes")
             }
             "server.transfer_bytes"
             | "server.block_properties"
@@ -570,6 +577,10 @@ mod tests {
             );
             assert_eq!(code.contains("applyBiomes("), key == "server.apply_biomes");
             assert_eq!(helpers.contains("inputInts("), key == "server.apply_biomes");
+            assert_eq!(
+                helpers.contains("outputInts("),
+                matches!(key, "server.snapshot_biomes" | "server.apply_biomes")
+            );
             assert_eq!(helpers.contains("volume("), key == "server.snapshot_biomes");
             assert_eq!(helpers.contains("blockState("), key == "server.blocks");
             assert!(helpers.contains("ServerLevel level("));
@@ -578,7 +589,7 @@ mod tests {
         Ok(())
     }
 
-    /// Distinct Java packages let one javac invocation check seven fully
+    /// Distinct Java packages let one javac invocation check fully
     /// isolated selections. No class may borrow a sibling's SectionRead,
     /// transfer direction, block metadata or Brigadier implementation.
     #[test]
@@ -718,7 +729,17 @@ mod tests {
         for excluded in ["inputBytes", "readVolume", "writeRecords", "snapshotInto("] {
             assert!(!sparse.contains(excluded));
         }
+        for key in [
+            "server.destroy_blocks",
+            "server.snapshot_points_with_entities",
+        ] {
+            let input = selected_blocks(key)?;
+            assert!(input.contains("inputInts("), "{key}");
+            assert!(!input.contains("outputInts("), "{key}");
+        }
         let nbt = selected_blocks("server.transfer_bytes")?;
+        assert!(!nbt.contains("inputInts("));
+        assert!(!nbt.contains("outputInts("));
         assert!(nbt.contains("inputBytes"));
         assert!(nbt.contains("outputBytes"));
         assert!(!nbt.contains("writeRecords"));

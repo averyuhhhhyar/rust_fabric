@@ -88,9 +88,11 @@
         }
         // @end
 
+        // @if output
         MemorySegment outputInts(long address, int elements) {
             return view(address, elements, Integer.BYTES);
         }
+        // @end
 
         @Override public void close() { arena.close(); }
     }
