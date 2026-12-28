@@ -200,8 +200,37 @@ impl Folder {
             .map_err(|_| Error::message(format!("Deletion of {name} failed! Is it read-only?")))
     }
 
+    // Completion needs only names. Keep the exact same directory, type and
+    // filename checks as listing without reading the timestamp of every file.
+    pub fn suggestions(&self, accept: impl Fn(&str) -> bool) -> Result<Vec<String>> {
+        let mut names = Vec::new();
+        self.visit(|name, _| {
+            if accept(&name) {
+                names.push(name);
+            }
+            Ok(())
+        })?;
+        Ok(names)
+    }
+
     pub fn list(&self) -> Result<Vec<FileInfo>> {
         let mut files = Vec::new();
+        self.visit(|name, entry| {
+            let modified = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .map_err(problem)?
+                .into_std();
+            files.push(FileInfo { name, modified });
+            Ok(())
+        })?;
+        Ok(files)
+    }
+
+    fn visit(
+        &self,
+        mut visit: impl FnMut(String, &cap_std::fs::DirEntry) -> Result<()>,
+    ) -> Result<()> {
         let mut directories = vec![(PathBuf::new(), self.0.try_clone().map_err(problem)?)];
         while let Some((prefix, dir)) = directories.pop() {
             for entry in dir.entries().map_err(problem)? {
@@ -215,16 +244,11 @@ impl Folder {
                 if kind.is_dir() {
                     directories.push((path, entry.open_dir().map_err(problem)?));
                 } else if kind.is_file() && recognized(&path) {
-                    let modified = entry
-                        .metadata()
-                        .and_then(|m| m.modified())
-                        .map_err(problem)?
-                        .into_std();
-                    files.push(FileInfo { name, modified });
+                    visit(name, &entry)?;
                 }
             }
         }
-        Ok(files)
+        Ok(())
     }
 }
 
@@ -385,5 +409,67 @@ mod tests {
         assert_eq!(folder.0.read_dir("folder").unwrap().count(), 1);
         folder.delete("folder/example.schem").unwrap();
         assert!(folder.list().unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod completions {
+    use super::*;
+    use crate::internal::command::longer_prefix;
+
+    #[test]
+    fn original_case_spaces_and_legacy_format_are_preserved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = Dir::open_ambient_dir(tmp.path(), ambient_authority()).unwrap();
+        for name in [
+            "MixedCase.schem",
+            "Two Cubes.schem",
+            "Kit.schem",
+            "MixedCase.txt",
+            ".secret.schem",
+        ] {
+            dir.write(name, b"").unwrap();
+        }
+        dir.create_dir("Sub").unwrap();
+        dir.write("Sub/Q.schematic", b"").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(tmp.path().join("Kit.schem"), tmp.path().join("alias.schem"))
+            .unwrap();
+        let folder = Folder(dir);
+        let suggestions = |input: &str| folder.suggestions(longer_prefix(input)).unwrap();
+        for input in ["m", "M", "MiX"] {
+            assert_eq!(suggestions(input), ["MixedCase.schem"]);
+        }
+        for input in ["T", "two", "Two C"] {
+            assert_eq!(suggestions(input), ["Two Cubes.schem"]);
+        }
+        for input in ["K", "Kİ", "Kı"] {
+            assert_eq!(suggestions(input), ["Kit.schem"]);
+        }
+        for input in [
+            "MixedCase.schem",
+            "mixedcase.schem",
+            "😀",
+            "kit.schematic",
+            "alias",
+            "..",
+        ] {
+            assert!(suggestions(input).is_empty());
+        }
+        assert_eq!(suggestions("sub/q"), ["Sub/Q.schematic"]);
+        let mut listed = folder
+            .list()
+            .unwrap()
+            .into_iter()
+            .map(|file| file.name)
+            .collect::<Vec<_>>();
+        let mut all = suggestions("");
+        listed.sort();
+        all.sort();
+        assert_eq!(all, listed);
+        assert_eq!(all.len(), 4);
+        assert!(folder.validate_name("MixedCase.schem").is_ok());
+        #[cfg(target_os = "linux")]
+        assert!(folder.validate_name("mixedcase.schem").is_err());
     }
 }

@@ -25,6 +25,22 @@ fn same_prefix(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b) || a.chars().map(simple_case).eq(b.chars().map(simple_case))
 }
 
+/// Piston offers only strictly longer choices. Keep the original spelling
+/// for replacement and compare exactly the typed number of UTF-16 units.
+pub(crate) fn longer_prefix(input: &str) -> impl Fn(&str) -> bool {
+    let units = input.encode_utf16().count();
+    move |candidate| {
+        let end = if candidate.is_ascii() {
+            units
+        } else if let Some(end) = byte_index(candidate, units) {
+            end
+        } else {
+            return false;
+        };
+        end < candidate.len() && same_prefix(&candidate[..end], input)
+    }
+}
+
 // All boundaries are UTF-16 units. Edits wholly before the final word
 // disappear. Overlaps retain an exact prefix length for case comparison.
 fn align(word: usize, start: usize, end: usize) -> Option<(usize, usize)> {

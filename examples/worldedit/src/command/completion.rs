@@ -599,11 +599,9 @@ fn choices(
             if spec.usage.contains("[format]")
                 && preceding.iter().any(|word| word.text != "-f") =>
         {
-            schematic::suggest_format(&prefix)
+            schematic::suggest_format(last)
         }
-        "load" | "delete" if spec.usage.contains("<schematic>") => {
-            schematic::suggest(source, &prefix)
-        }
+        "load" | "delete" if spec.usage.contains("<schematic>") => schematic::suggest(source, last),
         "/drawsel" | "/fast" | "/" if preceding.is_empty() => {
             starting_with(&super::performance::STATES, &prefix)
         }

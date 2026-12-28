@@ -50,10 +50,11 @@ pub(super) fn formats(call: &mut Call, args: &mut Arguments) -> Result<()> {
 }
 
 pub(super) fn suggest_format(prefix: &str) -> Vec<String> {
+    let matches = crate::internal::command::longer_prefix(prefix);
     FORMATS
         .iter()
         .flat_map(|(_, aliases)| *aliases)
-        .filter(|name| name.starts_with(prefix))
+        .filter(|name| matches(name))
         .map(|name| name.to_string())
         .collect()
 }
@@ -64,12 +65,8 @@ pub(super) fn present(source: &mut Context, name: &str) -> bool {
 
 pub(super) fn suggest(source: &mut Context, prefix: &str) -> Vec<String> {
     Folder::open(source)
-        .and_then(|f| f.list())
+        .and_then(|folder| folder.suggestions(crate::internal::command::longer_prefix(prefix)))
         .unwrap_or_default()
-        .into_iter()
-        .map(|file| file.name)
-        .filter(|name| name.starts_with(prefix))
-        .collect()
 }
 
 pub(super) fn load(call: &mut Call, args: &mut Arguments) -> Result<()> {
@@ -213,4 +210,23 @@ pub(super) fn share(call: &mut Call, args: &mut Arguments) -> Result<()> {
     clipboard::holder(call)?;
     // This isolated example never uploads local worlds to external services.
     Err(Error::message("Schematic sharing is disabled."))
+}
+
+#[cfg(test)]
+mod completions {
+    use super::*;
+    #[test]
+    fn piston_keeps_original_spelling_and_only_longer_aliases() {
+        for prefix in ["sp", "SP", "ſp"] {
+            assert_eq!(
+                suggest_format(prefix),
+                ["sponge.1", "sponge.2", "sponge.3", "sponge"]
+            );
+        }
+        for prefix in ["sponge", "SPONGE"] {
+            assert_eq!(suggest_format(prefix), ["sponge.1", "sponge.2", "sponge.3"]);
+        }
+        assert!(suggest_format("SPONGE.1").is_empty());
+        assert_eq!(suggest_format("schem"), ["schematic"]);
+    }
 }
