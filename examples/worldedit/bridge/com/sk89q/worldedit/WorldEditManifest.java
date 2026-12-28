@@ -103,7 +103,7 @@ public class WorldEditManifest {
                 }
             }
             reader.endObject();
-            return reader.peek() == JsonToken.END_DOCUMENT && "worldedit".equals(id)
+            return reader.peek() == JsonToken.END_DOCUMENT && "rustedit".equals(id)
                 && version != null && !version.isBlank() ? version : null;
         }
     }

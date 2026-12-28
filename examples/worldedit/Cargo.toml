@@ -1,12 +1,13 @@
 [package]
-name = "worldedit"
+name = "rustedit"
 version = "7.4.7-beta.1+rustfabric"
 edition.workspace = true
 license = "GPL-3.0-or-later"
-description = "An unofficial Fabric port of WorldEdit commands to Rust"
+description = "RustEdit, a Rust-native Fabric editor based on WorldEdit"
 publish = false
 
 [package.metadata.fabric]
+breaks = { worldedit = "*" }
 java-sources = "bridge"
 mixins = ["worldedit-watchdog.mixins.json", "worldedit-command-sources.mixins.json"]
 java-provided = ["guava", "guava-annotations", "log4j-api", "authlib", "gson"]

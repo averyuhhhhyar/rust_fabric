@@ -227,12 +227,12 @@ class Replay(unittest.TestCase):
 
     def test_platform_callbacks_require_their_actual_first_export(self):
         for name in ACTORS:
-            marker = Path("blocked") / "worldedit"
+            marker = Path("blocked") / "rustedit"
             wrapper = name in ("LifecycleChecks", "ToolChecks")
             prefix = "Caused by: " if wrapper else 'Exception in thread "main" '
             export = FIRST_EXPORT.get(name, EXPORTS[name][0])
             lines = [
-                prefix + "java.lang.LinkageError: Cannot load worldedit for test",
+                prefix + "java.lang.LinkageError: Cannot load rustedit for test",
                 f"\tat {BRIDGE}.load(Unknown Source)",
                 f"\tat dev.rustfabric.worldedit.{export}.invoke(Unknown Source)",
                 f"\tat dev.rustfabric.worldedit.replay.{name}.main(Unknown Source)",
@@ -250,9 +250,9 @@ class Replay(unittest.TestCase):
 
     def test_blocked_native_proof_rejects_success_and_unrelated_failures(self):
         name = "StringChecks"
-        marker = Path("cache with space") / "worldedit"
+        marker = Path("cache with space") / "rustedit"
         lines = [
-            'Exception in thread "main" java.lang.LinkageError: Cannot load worldedit for linux-x86_64',
+            'Exception in thread "main" java.lang.LinkageError: Cannot load rustedit for linux-x86_64',
             f"\tat {BRIDGE}.load(Unknown Source)",
             "\tat dev.rustfabric.worldedit.Strings.distance(Unknown Source)",
             f"\tat dev.rustfabric.worldedit.replay.{name}.main(Unknown Source)",
@@ -260,7 +260,12 @@ class Replay(unittest.TestCase):
             f"\tat {BRIDGE}$Library.extract(Unknown Source)",
         ]
         text = "\n".join(lines)
+        self.assertEqual(BRIDGE, "dev.rustfabric.examples.rustedit.NativeBridge")
         check_blocked(name, 1, text, marker)
+        for stale in ("load rustedit", BRIDGE, str(marker)):
+            with self.subTest(stale=stale), self.assertRaises(ValueError):
+                old = stale.replace("rustedit", "worldedit")
+                check_blocked(name, 1, text.replace(stale, old), marker)
         with self.assertRaisesRegex(ValueError, "native cache rejection"):
             check_blocked(name, 0, text, marker)
         for missing in lines:

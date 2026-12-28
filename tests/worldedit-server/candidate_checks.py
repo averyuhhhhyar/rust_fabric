@@ -6,7 +6,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from caller_replay import BRIDGE, check_rejection, launch, read_artifact
+from caller_replay import BRIDGE, MOD_ID, check_rejection, launch, read_artifact
 from core_replay import classpath, require_isolated_manifest, source_inventory
 from run import REFERENCE, add_cli_option, digest, tool_home
 from upstream.core_inputs import directory_manifest
@@ -159,7 +159,7 @@ def execute(args):
                 java, blocked, classes, game, candidate, main, cache, blocked=True
             )
             export = "dev.rustfabric.worldedit." + EXPORTS[name][0]
-            check_native_failure(main, export, status, text, cache / "worldedit")
+            check_native_failure(main, export, status, text, cache / MOD_ID)
             if compiled != directory_manifest(classes):
                 raise ValueError("Assertion bytecode changed")
             results[name]["blocked_native"] = export

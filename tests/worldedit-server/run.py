@@ -143,6 +143,7 @@ def stage(args, folder):
     source = build / distribution.ARTIFACT if build else args.jar or args.stock
     if source == "download":
         source = download_reference(args.offline)
+    mod_id = "worldedit" if build or args.stock else "rustedit"
     jar = folder / "worldedit.jar"
     shutil.copyfile(source, jar)
     sha = digest(jar, "sha512")
@@ -152,8 +153,8 @@ def stage(args, folder):
         raise SystemExit("Wrong SHA-512 for WorldEdit 7.4.7-beta-01")
     with zipfile.ZipFile(jar) as archive:
         metadata = json.loads(archive.read("fabric.mod.json"))
-        if metadata["id"] != "worldedit":
-            raise SystemExit("Expected the Fabric mod ID worldedit")
+        if metadata["id"] != mod_id:
+            raise SystemExit(f"Expected the Fabric mod ID {mod_id}")
     return jar, sha, metadata["version"]
 
 
@@ -297,7 +298,7 @@ def launch(args, folder, java, gradle):
     if expired or rows[-1].get("timeouts"):
         raise SystemExit(f"Timed out waiting for replies in {out}: {expired}")
     if (
-        rows[0]["versions"]["worldedit"] != version
+        rows[0]["versions"].get("rustedit" if args.jar else "worldedit") != version
         or rows[-1].get("record") != "complete"
         or rows[-1].get("steps") != len(rows) - 2
         or len(rows) <= 2

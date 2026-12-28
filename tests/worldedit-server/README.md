@@ -11,9 +11,9 @@ still runs its Rust tests and builds its own native library.
 
 ## Check a Linux release
 
-For a local Rust candidate built with `cargo fabric build -p worldedit --target linux-x86_64`, keep the adjacent `.bindings.json` receipt and run `python3 tests/worldedit-server/check_release.py "$candidate"` from the same checkout. This offline check prints the verified JAR SHA-256. It compares notices, native checksum, Java class owners and archive contents with the sources and receipt. Use only trusted builds. A matching receipt cannot authenticate an externally supplied pair. The launch checks and upstream replay still apply.
+For a local Rust candidate built with `cargo fabric build -p rustedit --target linux-x86_64`, keep the adjacent `.bindings.json` receipt and run `python3 tests/worldedit-server/check_release.py "$candidate"` from the same checkout. This offline check prints the verified JAR SHA-256. It compares notices, native checksum, Java class owners and archive contents with the sources and receipt. Use only trusted builds. A matching receipt cannot authenticate an externally supplied pair. The launch checks and upstream replay still apply.
 
-The [WorldEdit manifest](../../examples/worldedit/Cargo.toml) selects the
+The [RustEdit manifest](../../examples/worldedit/Cargo.toml) selects the
 private Adventure package. The checker verifies all 353 relocated classes
 and the MIT notice. WorldEdit's text adapters must come from local sources.
 The game supplies Gson. See [packaging](../../README.md#relocated-java-libraries).

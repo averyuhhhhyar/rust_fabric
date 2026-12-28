@@ -980,7 +980,8 @@ FIRST_EXPORT = {
     "EditSessionChecks": "SideEffects",
     "EntityCopyChecks": "AffineValues",
 }
-BRIDGE = "dev.rustfabric.examples.worldedit.NativeBridge"
+MOD_ID = "rustedit"
+BRIDGE = "dev.rustfabric.examples.rustedit.NativeBridge"
 
 
 def check_native_owners(name, pair, stock, candidate):
@@ -1070,7 +1071,7 @@ def check_rejection(main_class, export, status, output, marker, *, wrapped=False
         if line.strip().startswith("at ")
     ]
     prefix = "Caused by: " if wrapped else 'Exception in thread "main" '
-    failure = prefix + "java.lang.LinkageError: Cannot load worldedit for "
+    failure = prefix + f"java.lang.LinkageError: Cannot load {MOD_ID} for "
     if (
         status != 1
         or not any(line.startswith(failure) for line in lines)
@@ -1108,7 +1109,7 @@ def run(
     )
     lines = [line for line in text.splitlines() if line.startswith("RF_RESULT ")]
     if blocked:
-        check_blocked(name, status, text, cache / "worldedit")
+        check_blocked(name, status, text, cache / MOD_ID)
     else:
         check_output(name, lines, loaded, windows=windows)
     return {"lines": lines, "jar": artifact[1], "loaded": loaded}
@@ -1121,7 +1122,7 @@ def launch(
     output.mkdir(parents=True)
     if blocked:
         cache.mkdir()
-        marker = cache / "worldedit"
+        marker = cache / MOD_ID
         marker.touch(exist_ok=False)
     log = output / "launch.log"
     with log.open("w") as stream:

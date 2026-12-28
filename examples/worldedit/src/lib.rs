@@ -31,14 +31,10 @@ pub mod world {
 
 use fabric::{ModInitializer, event::ServerLifecycleEvents};
 
-#[fabric::init(
-    id = "worldedit",
-    group = "dev.rustfabric.examples",
-    name = "WorldEdit (Rust Fabric)"
-)]
-pub struct WorldEdit;
+#[fabric::init(id = "rustedit", group = "dev.rustfabric.examples", name = "RustEdit")]
+pub struct RustEdit;
 
-impl ModInitializer for WorldEdit {
+impl ModInitializer for RustEdit {
     fn on_initialize() {
         command::install();
         internal::command::activate();

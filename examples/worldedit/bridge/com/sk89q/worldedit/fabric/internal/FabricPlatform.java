@@ -29,7 +29,7 @@ final class FabricPlatform extends CoreMcPlatform {
 
     FabricPlatform(FabricLoader loader) {
         super(loader.getConfigDir().resolve("worldedit").toAbsolutePath().normalize(),
-            loader.getModContainer("worldedit").orElseThrow().getMetadata().getVersion().getFriendlyString());
+            loader.getModContainer("rustedit").orElseThrow().getMetadata().getVersion().getFriendlyString());
         setPermissionsProvider(new FabricPermissionsProvider(new VanillaPermissionsProvider(this)));
     }
 

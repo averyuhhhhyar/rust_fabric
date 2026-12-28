@@ -17,8 +17,8 @@ NOTICES = ROOT / "crates/cargo-fabric/src/bridge/relocated"
 # Sorted LF-separated path:sha256 pairs for the 353 relocated classes, no final LF.
 ADVENTURE_DIGEST = "d24448ce5c19ee9ab483e7094272bcbd5093340f24dd001c1a8ae1702250ae52"
 PLATFORM = "linux-x86_64"
-NATIVE = f"natives/{PLATFORM}/libworldedit.so"
-CHECKSUM = f"META-INF/rust-fabric/worldedit/{PLATFORM}.sha256"
+NATIVE = f"natives/{PLATFORM}/librustedit.so"
+CHECKSUM = f"META-INF/rust-fabric/rustedit/{PLATFORM}.sha256"
 
 
 MIXINS = {
@@ -154,12 +154,12 @@ def verify(archive, generated, package, hooks):
     classes = set()
     for owner in generated:
         if owner not in wrappers and not re.fullmatch(
-            r"(?:com\.sk89q|org\.enginehub\.linbus|dev\.rustfabric\.(?:examples\.)?worldedit)(?:\.[\w$]+)+",
+            r"(?:com\.sk89q|org\.enginehub\.linbus|dev\.rustfabric\.(?:examples\.rustedit|worldedit))(?:\.[\w$]+)+",
             owner,
         ):
             raise ValueError(f"Foreign generated class {owner}")
         classes.add(owner.replace(".", "/") + ".class")
-    bridge = "dev/rustfabric/examples/worldedit/NativeBridge.class"
+    bridge = "dev/rustfabric/examples/rustedit/NativeBridge.class"
     if len(classes) != len(generated) or classes & relocated or bridge not in classes:
         raise ValueError("Inconsistent generated class ownership")
 
@@ -187,7 +187,10 @@ def verify(archive, generated, package, hooks):
         raise ValueError(f"Unexpected or missing members: {sorted(names ^ expected)}")
     meta = json.loads(archive.read("fabric.mod.json"))
     if (
-        meta["id"] != "worldedit"
+        meta["id"] != "rustedit"
+        or meta.get("name") != "RustEdit"
+        or meta.get("breaks") != {"worldedit": "*"}
+        or meta.get("provides")
         or meta["version"] != package["version"]
         or meta["license"] != "GPL-3.0-or-later"
         or meta["license"] != package["license"]

@@ -61,11 +61,11 @@ class CandidateTests(unittest.TestCase):
 
     def test_only_the_expected_rejection_counts(self):
         main = "dev.rustfabric.worldedit.replay.ActorChecks"
-        marker = Path("blocked/worldedit")
+        marker = Path("blocked/rustedit")
         export = "dev.rustfabric.worldedit.DirectionValues"
         trace = "\n".join(
             [
-                'Exception in thread "main" java.lang.LinkageError: Cannot load worldedit for host',
+                'Exception in thread "main" java.lang.LinkageError: Cannot load rustedit for host',
                 f"  at {BRIDGE}.load(Bridge.java:2)",
                 f"  at {export}.facing(DirectionValues.java:3)",
                 f"  at {main}.main(ActorChecks.java:4)",
@@ -85,13 +85,13 @@ class CandidateTests(unittest.TestCase):
     def test_failed_event_registration_requires_both_errors(self):
         main = "dev.rustfabric.worldedit.replay.SessionChecks"
         export = "dev.rustfabric.worldedit.PlatformSelection"
-        marker = Path("blocked/worldedit")
+        marker = Path("blocked/rustedit")
         trace = "\n".join(
             [
                 "java.lang.reflect.InvocationTargetException",
                 "  at com.sk89q.worldedit.util.eventbus.EventBus.post(Unknown Source)",
                 f"  at {main}.main(Unknown Source)",
-                "Caused by: java.lang.LinkageError: Cannot load worldedit for host",
+                "Caused by: java.lang.LinkageError: Cannot load rustedit for host",
                 f"  at {BRIDGE}.load(Unknown Source)",
                 f"  at {export}.select(Unknown Source)",
                 "  at com.sk89q.worldedit.extension.platform.PlatformManager.handlePlatformsRegistered(Unknown Source)",
@@ -136,7 +136,7 @@ class CandidateTests(unittest.TestCase):
                 cache,
                 blocked=True,
             )
-            self.assertTrue((cache / "worldedit").is_file())
+            self.assertTrue((cache / "rustedit").is_file())
             invocation = command.call_args.args[0]
             self.assertIn("-ea", invocation)
             self.assertIn("-Xcheck:jni", invocation)

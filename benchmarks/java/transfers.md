@@ -160,10 +160,10 @@ from the repository root. Use your workspace scheduler where available and
 substitute the actual JAR path if Cargo redirects its target directory.
 
 ```sh
-cargo test -p worldedit extent::transfer
-cargo test -p worldedit local_session::order::clipboard
-cargo fabric build -p worldedit --target linux-x86_64
-cargo fabric test -p worldedit --jar target/fabric/worldedit-7.4.7-beta.1+rustfabric-linux-x86_64.jar --server
+cargo test -p rustedit extent::transfer
+cargo test -p rustedit local_session::order::clipboard
+cargo fabric build -p rustedit --target linux-x86_64
+cargo fabric test -p rustedit --jar target/fabric/rustedit-7.4.7-beta.1+rustfabric-linux-x86_64.jar --server
 ```
 
 Check for `RF_TRANSFER_BOUNDS` and `RF_ORIENT` in a successful run. The tests

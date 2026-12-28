@@ -1,4 +1,4 @@
-# WorldEdit for Rust Fabric
+# RustEdit
 
 This is an independent, work-in-progress Fabric example for Minecraft 26.4.1. It translates [EngineHub WorldEdit 7.4.7-beta-01](https://github.com/EngineHub/WorldEdit/tree/1139169747ba8c7ff164a0e1d4dd6556788eef63) into Rust. The reference is the upstream Java source at commit `1139169747ba8c7ff164a0e1d4dd6556788eef63`. The example is licensed under [GPL-3.0-or-later](resources/LICENSE.txt). See [NOTICE.txt](resources/NOTICE.txt) for attribution and changes. Those terms apply to this example independently of the surrounding framework.
 
@@ -8,16 +8,18 @@ If a command asks you to report an error, hover over the exception message to se
 
 ## Build and test
 
+RustEdit targets the nondeprecated WorldEdit commands. Verify common edits such as `//set`, `//replace`, `//sphere` and `//paste` against upstream on equivalent worlds and selections. Niche commands retain functional tests without a performance gate.
+
 On Linux x86-64, run these commands from the repository root.
 
 ```sh
-cargo test -p worldedit
-cargo fabric build -p worldedit --debug
-cargo fabric test -p worldedit --server
-cargo fabric build -p worldedit --target linux-x86_64
+cargo test -p rustedit
+cargo fabric build -p rustedit --debug
+cargo fabric test -p rustedit --server
+cargo fabric build -p rustedit --target linux-x86_64
 ```
 
-The debug JAR targets the current host. The final command builds a Linux x86-64 release. Omit `--target` to package all four supported native targets. Use one generated JAR from `target/fabric` with Fabric Loader and the matching Fabric API. The mod ID is `worldedit`. Run it separately from upstream WorldEdit, on an isolated test world backed up before editing.
+The debug JAR targets the current host. The final command builds a Linux x86-64 release. Omit `--target` to package all four supported native targets. Use one generated JAR from `target/fabric` with Fabric Loader and the matching Fabric API. The mod ID is `rustedit`. RustEdit retains the WorldEdit Java package names, permission nodes and configuration directory for compatibility. Run it separately from upstream WorldEdit, on an isolated test world backed up before editing.
 
 Try `//pos1`, move a few blocks, then run `//pos2`, `//size`, `//set stone`, `//replace stone oak_log[axis=x]` and `//undo 2`. Use `//copy`, `//rotate 90`, move and `//paste` to copy the selection. The server GameTest checks non-operator denial, redo, sphere geometry, flood fill and chest contents before and after undo, copy, cut, rotation and paste.
 

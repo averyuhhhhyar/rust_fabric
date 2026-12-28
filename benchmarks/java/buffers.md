@@ -68,7 +68,7 @@ WorldEdit's [CUI producer](../../examples/worldedit/src/regions/cui.rs) checks
 the 1,024-message cap before emitting a reset. It reuses one string per
 update and keeps each UTF-8 payload distinct on the wire. The first failed
 send stops formatting. Per-packet checks still detect a replacement connection.
-Run `cargo test -p worldedit regions::cui` to check ordering, output reuse,
+Run `cargo test -p rustedit regions::cui` to check ordering, output reuse,
 rejection of oversized updates and a refused second message. For a live
 comparison use the same negotiated protocol and compare recipient, channel
 and raw payload bytes in order, including a reconnect.

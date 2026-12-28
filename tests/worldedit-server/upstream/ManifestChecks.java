@@ -20,7 +20,9 @@ public final class ManifestChecks {
              var reader = new InputStreamReader(jar.getInputStream(jar.getJarEntry("fabric.mod.json")),
                  StandardCharsets.UTF_8)) {
             var metadata = JsonParser.parseReader(reader).getAsJsonObject();
-            assert metadata.get("id").getAsString().equals("worldedit");
+            assert metadata.get("id").getAsString().equals("rustedit");
+            assert metadata.getAsJsonObject("breaks").get("worldedit").getAsString().equals("*");
+            assert !metadata.has("provides");
             String version = metadata.get("version").getAsString();
             assert version.contains("+rustfabric") : version;
             var manifest = WorldEditManifest.load();

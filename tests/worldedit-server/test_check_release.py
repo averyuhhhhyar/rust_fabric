@@ -23,7 +23,9 @@ class Release(unittest.TestCase):
             "metadata": {"fabric": {"mixins": list(release.MIXINS)}},
         }
         self.metadata = {
-            "id": "worldedit",
+            "id": "rustedit",
+            "name": "RustEdit",
+            "breaks": {"worldedit": "*"},
             "mixins": list(release.MIXINS),
             "version": "test",
             "license": self.package["license"],
@@ -50,7 +52,7 @@ class Release(unittest.TestCase):
         self.owners = [
             ".".join(source.relative_to(bridge).with_suffix("").parts)
             for source in bridge.rglob("*.java")
-        ] + ["dev.rustfabric.examples.worldedit.NativeBridge"]
+        ] + ["dev.rustfabric.examples.rustedit.NativeBridge"]
         self.files = {
             "META-INF/MANIFEST.MF": b"Manifest-Version: 1.0\r\n\r\n",
             "fabric.mod.json": json.dumps(self.metadata).encode(),
