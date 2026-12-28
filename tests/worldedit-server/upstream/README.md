@@ -179,7 +179,7 @@ The gravity cases use real edit sessions with a detached world. They compare col
 
 Use `--check AdapterChecks` to compare display-name lookup against an isolated biome registry, including equal scores, missing metadata and UTF-16 edits. It also checks both vector deserializers, JSON escaping, enum fallback, immutable paired entries, checked I/O callbacks, buffer cursors and stream prefixes.
 
-The stream adapter deliberately drops a fixed size when a predicate can shorten a stream. The pinned upstream helper can return the original size from `count()` or fail while collecting a shortened prefix with `toList()`. The adapter returns the actual prefix for both operations.
+The stream cases preserve the pinned WorldEdit helper’s size reporting. On the managed JDK, a shortened prefix of a three-element stream can report three from `count()` without running the predicate. Collecting that prefix with `toList()` throws `IllegalStateException`. The caller checks both behaviors and verifies the actual elements separately through iteration.
 
 Legacy extent cases in `EditSessionChecks` verify container clearing, ice replacement, failures before placement, biome delegation and the state observed by each side effect. They also compare world error translations and legacy item IDs. Modern edit sessions keep their normal placement path.
 

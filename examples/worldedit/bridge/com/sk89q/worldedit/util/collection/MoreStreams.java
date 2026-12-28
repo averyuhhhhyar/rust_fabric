@@ -3,9 +3,13 @@
 
 package com.sk89q.worldedit.util.collection;
 
+import com.google.common.collect.AbstractIterator;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
+import java.util.Iterator;
+import java.util.Spliterator;
+import java.util.Spliterators;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
@@ -20,11 +24,24 @@ public class MoreStreams {
     }
 
     public static <T> Stream<T> takeUntil(Stream<T> stream, Predicate<T> predicate) {
-        // Evaluate the stop condition in encounter order even for a parallel
-        // consumer. A prefix cannot promise the original source's full size.
-        boolean parallel = stream.isParallel();
-        var prefix = StreamSupport.stream(stream.spliterator(), false).takeWhile(value -> !predicate.test(value));
-        return StreamSupport.stream(prefix.spliterator(), parallel).onClose(stream::close);
+        var input = stream.spliterator();
+        var prefix = new AbstractIterator<T>() {
+            private Iterator<T> remaining = Spliterators.iterator(input);
+
+            @Override protected T computeNext() {
+                if (remaining.hasNext()) {
+                    T value = remaining.next();
+                    if (!predicate.test(value)) return value;
+                }
+                remaining = null;
+                return endOfData();
+            }
+        };
+        // Preserve WorldEdit's estimated-size overload. For non-concurrent
+        // sources the JDK reintroduces SIZED, observable in count() and toList().
+        int flags = input.characteristics() & ~(Spliterator.SIZED | Spliterator.SUBSIZED);
+        var result = Spliterators.spliterator(prefix, input.estimateSize(), flags);
+        return StreamSupport.stream(result, stream.isParallel()).onClose(stream::close);
     }
 
     // Absolute reads retain the original bounds and leave the caller's cursor alone.

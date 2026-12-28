@@ -20,6 +20,7 @@ import com.sk89q.worldedit.world.registry.BiomeRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /** Stock-compiled registry callbacks and vector decoding without an attached world. */
 @SuppressWarnings({"deprecation", "removal"})
@@ -177,9 +178,30 @@ public final class AdapterChecks {
         System.out.println("RF_RESULT snapshots " + pairs.size() + " " + rejected);
     }
 
+    private static String prefixSize() {
+        var visited = new ArrayList<Integer>();
+        long count;
+        try (var head = MoreStreams.takeUntil(Stream.of(1, 2, 3), value -> {
+            visited.add(value);
+            return value == 2;
+        })) {
+            count = head.count();
+        }
+        assert count == 3 && visited.isEmpty();
+        try (var full = MoreStreams.takeWhile(Stream.of(1, 2, 3), value -> true)) {
+            assert full.toList().equals(List.of(1, 2, 3));
+        }
+        try (var head = MoreStreams.takeWhile(Stream.of(1, 2, 3), value -> value < 2)) {
+            head.toList();
+            throw new AssertionError("Short prefix accepted as a fixed-size stream");
+        } catch (IllegalStateException expected) {
+            return count + " " + visited + " " + expected.getMessage();
+        }
+    }
+
     private static void streams() {
         var visits = new ArrayList<String>();
-        var source = java.util.stream.Stream.of("a", null, "stop", "ignored").onClose(() -> visits.add("close"));
+        var source = Stream.of("a", null, "stop", "ignored").onClose(() -> visits.add("close"));
         try (var head = MoreStreams.takeUntil(source, value -> {
             visits.add(value);
             return "stop".equals(value);
@@ -191,12 +213,12 @@ public final class AdapterChecks {
         }
         System.out.println("RF_RESULT until " + visits);
         visits.clear();
-        try (var head = MoreStreams.takeWhile(java.util.stream.Stream.of(1, 3, 2, 4), i -> i < 3)) {
+        try (var head = MoreStreams.takeWhile(Stream.of(1, 3, 2, 4), i -> i < 3)) {
             head.forEachOrdered(n -> visits.add(n.toString()));
         }
-        System.out.println("RF_RESULT while " + visits);
+        System.out.println("RF_RESULT while " + visits + " " + prefixSize());
         var visited = java.util.Collections.synchronizedList(new ArrayList<Integer>());
-        var parallel = java.util.stream.Stream.of(1, 2, 3, 4, 5).parallel();
+        var parallel = Stream.of(1, 2, 3, 4, 5).parallel();
         try (var head = MoreStreams.takeUntil(parallel, n -> {
             visited.add(n);
             return n == 3;
