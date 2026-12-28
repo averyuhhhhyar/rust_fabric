@@ -168,7 +168,7 @@ same operation before marking a group complete.
 
 ## Java bridge and templates
 
-- [ ] Audit `java/` and its generated output. Document which code needs JVM
+- [ ] Extend the [Java bridge ownership audit](docs/java-bridge.md) to every generated companion class. Document which code needs JVM
   access or game-thread affinity and which logic should move to Rust. Check
   that moving work preserves Java compatibility and avoids extra JNI or
   Panama calls in hot paths.
