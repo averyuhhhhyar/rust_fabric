@@ -166,13 +166,23 @@ fn dispatch(
     let Some(client) = state.cui.0.client() else {
         return Ok(false);
     };
-    for payload in state.selector.events(client.version, before) {
-        if !CUI.send_unannounced(source, client.connection, payload.as_bytes())? {
+    use std::ops::ControlFlow::{Break, Continue};
+    let result = state
+        .selector
+        .send_events(client.version, before, |payload| {
+            match CUI.send_unannounced(source, client.connection, payload.as_bytes()) {
+                Ok(true) => Continue(()),
+                other => Break(other),
+            }
+        });
+    match result {
+        Continue(()) => Ok(true),
+        Break(Ok(false)) => {
             state.cui = Link::default();
-            return Ok(false);
+            Ok(false)
         }
+        Break(other) => other,
     }
-    Ok(true)
 }
 
 #[cfg(test)]
